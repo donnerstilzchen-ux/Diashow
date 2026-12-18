@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		01AD6D9230D5ACA900A59AAE /* Harlekin.icon in Resources */ = {isa = PBXBuildFile; fileRef = 01AD6D9130D5ACA900A59AAE /* Harlekin.icon */; };
+		01AD6D9430D5B15200A59AAE /* Harlekin.icon in Resources */ = {isa = PBXBuildFile; fileRef = 01AD6D9330D5B15200A59AAE /* Harlekin.icon */; };
 		A100000000000000000000A1 /* DiashowApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B1 /* DiashowApp.swift */; };
 		A100000000000000000000A2 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B2 /* AppState.swift */; };
 		A100000000000000000000A3 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* ContentView.swift */; };
@@ -16,7 +16,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		01AD6D9130D5ACA900A59AAE /* Harlekin.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Harlekin.icon; sourceTree = "<group>"; };
+		01AD6D9330D5B15200A59AAE /* Harlekin.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Harlekin.icon; sourceTree = "<group>"; };
 		A100000000000000000000B1 /* DiashowApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiashowApp.swift; sourceTree = "<group>"; };
 		A100000000000000000000B2 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		A100000000000000000000B3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -39,8 +39,8 @@
 		A100000000000000000000D0 = {
 			isa = PBXGroup;
 			children = (
-				01AD6D9130D5ACA900A59AAE /* Harlekin.icon */,
 				A100000000000000000000D1 /* Diashow */,
+				01AD6D9330D5B15200A59AAE /* Harlekin.icon */,
 				A100000000000000000000D6 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -123,7 +123,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				01AD6D9230D5ACA900A59AAE /* Harlekin.icon in Resources */,
+				01AD6D9430D5B15200A59AAE /* Harlekin.icon in Resources */,
 				A100000000000000000000A5 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

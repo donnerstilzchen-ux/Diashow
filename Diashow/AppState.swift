@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreGraphics
 
 /// Ein einzelnes Bild in der Diashow.
 struct SlideshowItem: Identifiable {
@@ -51,6 +52,14 @@ final class AppState: ObservableObject {
             }
             return consumed ? nil : event
         }
+        // Mausbewegungen beobachten, um den Zeiger bei Inaktivität wieder
+        // auszublenden.
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]) { event in
+            MainActor.assumeIsolated {
+                Self.allInstances.forEach { $0.noteMouseActivity() }
+            }
+            return event
+        }
     }
 
     /// Ob gerade eine Diashow läuft (Ordner geöffnet). Nur dann steuert
@@ -87,6 +96,12 @@ final class AppState: ObservableObject {
 
     private var timer: Timer?
     private var hideCounterTask: Task<Void, Never>?
+    private var mouseMonitor: Any?
+    private var hideCursorTask: Task<Void, Never>?
+    private var cursorHidden = false
+
+    /// Wartezeit ohne Mausbewegung, nach der der Mauszeiger verschwindet.
+    private static let cursorIdleInterval: TimeInterval = 3
 
     /// Zufällige Lauf-Reihenfolge (Indizes in `items`). Innerhalb eines Laufs
     /// wird jedes Bild genau einmal gezeigt; danach wird neu gemischt.
@@ -124,6 +139,7 @@ final class AppState: ObservableObject {
         startNewPass()
         restartTimer()
         showCounterBriefly()
+        scheduleCursorHide()
         enterFullScreen()
     }
 
@@ -201,6 +217,9 @@ final class AppState: ObservableObject {
         timer = nil
         hideCounterTask?.cancel()
         hideCounterTask = nil
+        hideCursorTask?.cancel()
+        hideCursorTask = nil
+        unhideCursor()
         showCounter = false
         isAutoAdvancing = true
 
@@ -263,6 +282,40 @@ final class AppState: ObservableObject {
                 _ = ImageCache.image(at: url)
             }
         }
+    }
+
+    // MARK: - Mauszeiger
+
+    /// Reagiert auf eine Mausbewegung: blendet den Zeiger ein und startet
+    /// den 3-Sekunden-Zähler für das erneute Ausblenden neu.
+    private func noteMouseActivity() {
+        unhideCursor()
+        scheduleCursorHide()
+    }
+
+    /// Blendet den Mauszeiger nach 3 Sekunden ohne Mausbewegung aus.
+    /// Läuft keine Diashow, bleibt der Zeiger dauerhaft sichtbar.
+    private func scheduleCursorHide() {
+        hideCursorTask?.cancel()
+        hideCursorTask = nil
+        guard folderURL != nil else { return }
+        hideCursorTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.cursorIdleInterval * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.hideCursor()
+        }
+    }
+
+    private func hideCursor() {
+        guard !cursorHidden else { return }
+        cursorHidden = true
+        CGDisplayHideCursor(CGMainDisplayID())
+    }
+
+    private func unhideCursor() {
+        guard cursorHidden else { return }
+        cursorHidden = false
+        CGDisplayShowCursor(CGMainDisplayID())
     }
 
     // MARK: - Auto-Advance

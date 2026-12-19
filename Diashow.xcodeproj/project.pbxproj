@@ -12,7 +12,6 @@
 		A100000000000000000000A2 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B2 /* AppState.swift */; };
 		A100000000000000000000A3 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* ContentView.swift */; };
 		A100000000000000000000A4 /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B4 /* PlayerView.swift */; };
-		A100000000000000000000A5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B5 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -21,7 +20,6 @@
 		A100000000000000000000B2 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
 		A100000000000000000000B3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A100000000000000000000B4 /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerView.swift; sourceTree = "<group>"; };
-		A100000000000000000000B5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A100000000000000000000C0 /* Diashow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Diashow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -52,7 +50,6 @@
 				A100000000000000000000B2 /* AppState.swift */,
 				A100000000000000000000B3 /* ContentView.swift */,
 				A100000000000000000000B4 /* PlayerView.swift */,
-				A100000000000000000000B5 /* Assets.xcassets */,
 			);
 			path = Diashow;
 			sourceTree = "<group>";
@@ -124,7 +121,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				01AD6D9430D5B15200A59AAE /* Harlekin.icon in Resources */,
-				A100000000000000000000A5 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

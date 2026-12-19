@@ -22,6 +22,6 @@ struct DiashowApp: App {
             ContentView()
                 .environmentObject(state)
         }
-        .defaultSize(width: 900, height: 600)
+        .defaultSize(width: 720, height: 720)
     }
 }

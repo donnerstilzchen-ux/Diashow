@@ -7,6 +7,9 @@ import AppKit
 /// nie zu Doppelauslösungen kommen.
 private final class KeyCatcherView: NSView {
     var onKeyDown: ((NSEvent) -> Bool)?
+    /// Wird aufgerufen, wenn macOS die ESC-Taste als „Cancel"-Aktivierung
+    //  in die Responder-Kette umleitet (der Standardweg der ESC-Taste).
+    var onCancel: (() -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -21,20 +24,34 @@ private final class KeyCatcherView: NSView {
             super.keyDown(with: event) // unbekannte Taste -> System-Piepton
         }
     }
+
+    // macOS leitet die ESC-Taste systemseitig als „cancelOperation:"-Aktivierung
+    // in die Responder-Kette um, bevor sie als normaler keyDown (keyCode 53)
+    // ankommt. Darum wird ESC hier zusätzlich direkt abgefangen.
+    override func cancelOperation(_ sender: Any?) {
+        if let onCancel {
+            onCancel()
+        } else {
+            super.cancelOperation(sender)
+        }
+    }
 }
 
 /// Bindet die KeyCatcherView in die SwiftUI-Hierarchie ein.
 private struct KeyCatcher: NSViewRepresentable {
     let onKeyDown: (NSEvent) -> Bool
+    let onCancel: () -> Void
 
     func makeNSView(context: Context) -> KeyCatcherView {
         let view = KeyCatcherView()
         view.onKeyDown = onKeyDown
+        view.onCancel = onCancel
         return view
     }
 
     func updateNSView(_ nsView: KeyCatcherView, context: Context) {
         nsView.onKeyDown = onKeyDown
+        nsView.onCancel = onCancel
     }
 }
 
@@ -46,6 +63,19 @@ struct PlayerView: View {
             Color.black
                 .ignoresSafeArea()
 
+            // Untere Ebene: das alte Bild, blendet synchronous zur Überblendung
+            // von 1 auf 0 aus, damit beide Bilder gleichzeitig sichtbar sind
+            // und das alte nicht hart abgeschnitten wird.
+            if let outgoing = state.outgoingImage {
+                Image(nsImage: outgoing)
+                    .resizable()
+                    .interpolation(.high)
+                    .antialiased(true)
+                    .aspectRatio(contentMode: .fit)
+                    .opacity(state.outgoingOpacity)
+            }
+
+            // Obere Ebene: das neue Bild, blendet von 0 auf 1 ein.
             if let image = state.currentImage {
                 Image(nsImage: image)
                     .resizable()
@@ -60,27 +90,17 @@ struct PlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
-        .background(KeyCatcher { event in
+        .background(KeyCatcher(onKeyDown: { event in
             state.handleKeyEvent(event)
-        })
+        }, onCancel: {
+            state.stop()
+        }))
         .contentShape(Rectangle())
         .onTapGesture {
             state.goNext()
         }
-        .gesture(
-            DragGesture(minimumDistance: 24)
-                .onEnded { value in
-                    let dx = value.translation.width
-                    guard abs(dx) > 40 else { return }
-                    if dx < 0 {
-                        state.goNext()
-                    } else {
-                        state.goPrevious()
-                    }
-                }
-        )
         .overlay(alignment: .bottom) {
-            counterHUD
+            filenameHUD
         }
     }
 
@@ -99,15 +119,17 @@ struct PlayerView: View {
         }
     }
 
-    private var counterHUD: some View {
-        Text("\(state.currentIndex + 1) / \(state.items.count)")
+    private var filenameHUD: some View {
+        Text(state.currentFilename)
             .font(.system(size: 14, weight: .medium, design: .monospaced))
+            .lineLimit(1)
+            .truncationMode(.middle)
             .foregroundStyle(.white.opacity(0.85))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(.black.opacity(0.45), in: Capsule())
-            .opacity(state.showCounter ? 1 : 0)
-            .animation(.easeInOut(duration: 0.25), value: state.showCounter)
+            .opacity(state.showFilename ? 1 : 0)
+            .animation(.easeInOut(duration: 0.25), value: state.showFilename)
             .padding(.bottom, 24)
     }
 }

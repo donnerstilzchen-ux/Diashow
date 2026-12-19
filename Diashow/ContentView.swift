@@ -26,9 +26,9 @@ private struct WelcomeView: View {
                 Spacer()
 
                 VStack(spacing: 8) {
-                    Text("Diashow")
+                    Text("Diashow Spezial")
                         .font(.largeTitle.bold())
-                    Text("Wähle einen Ordner mit Bildern,\num die Diashow zu starten.")
+                    Text("Zufall ohne Wiederholungen pro Durchlauf")
                         .font(.callout)
                         .multilineTextAlignment(.center)
                 }
@@ -45,36 +45,65 @@ private struct WelcomeView: View {
 
                 Spacer()
 
-                Text("Leertaste für Pause. Klicken wechselt das Bild.")
+                Text("Leertaste für Pause. Mausklick wechselt das Bild.")
                     .font(.caption)
                     .foregroundStyle(hintColor)
             }
             .padding()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            adoptSquareWindowProportions()
+        }
     }
 
-    /// Das zuletzt gezeigte Bild als Hintergrund; ohne Bild (erster Start)
-    /// erscheint stattdessen das neutrale Platzhalter-Symbol.
+    /// Bringt die Fensterproportionen auf quadratisch, damit das
+    /// (quadratische) Icon ohne übermäßigen Beschnitt passt.
+    private func adoptSquareWindowProportions() {
+        guard let window = NSApp.windows.first(where: { !($0 is NSPanel) && $0.isVisible }) else { return }
+        window.contentAspectRatio = NSSize(width: 1, height: 1)
+        let side = max(window.frame.width, window.frame.height)
+        window.setContentSize(NSSize(width: side, height: side))
+    }
+
+    /// Das App-Icon (aus dem Icon-Asset "Harlekin") als Hintergrundbild.
+    private static let appIconImage: NSImage? = {
+        guard let path = Bundle.main.path(forResource: "Harlekin", ofType: "icns") else { return nil }
+        return NSImage(contentsOfFile: path)
+    }()
+
     @ViewBuilder
     private var backgroundLayer: some View {
         if let image = state.lastImage {
-            Image(nsImage: image)
-                .resizable()
-                .interpolation(.high)
-                .antialiased(true)
-                .aspectRatio(contentMode: .fill)
-                .overlay(.black.opacity(0.35)) // Abdunkeln, damit der Text lesbar bleibt
+            // Rückkehr zur Ordnerauswahl: das zuletzt gezeigte Bild.
+            backgroundImage(image)
+        } else if let icon = Self.appIconImage {
+            // Erster Start der App: das App-Icon.
+            backgroundImage(icon)
         } else {
             Color(nsColor: .windowBackgroundColor)
         }
     }
 
+    /// Füllt ein Bild als Hintergrund und dimmt es, damit der Text lesbar bleibt.
+    private func backgroundImage(_ image: NSImage) -> some View {
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+            .antialiased(true)
+            .aspectRatio(contentMode: .fill)
+            .overlay(.black.opacity(0.35))
+    }
+
     private var titleColor: some ShapeStyle {
-        state.lastImage == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.white)
+        state.lastImage == nil && Self.appIconImage == nil
+            ? AnyShapeStyle(.secondary)
+            : AnyShapeStyle(.white)
     }
 
     private var hintColor: some ShapeStyle {
-        state.lastImage == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.white.opacity(0.7))
+        state.lastImage == nil && Self.appIconImage == nil
+            ? AnyShapeStyle(.tertiary)
+            : AnyShapeStyle(.white.opacity(0.7))
     }
 }

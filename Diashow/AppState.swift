@@ -72,10 +72,15 @@ final class AppState: ObservableObject {
     /// vom Programm verbraucht wurde.
     ///
     /// Tastatursteuerung: Die Leertaste hält die Diashow an oder setzt sie
-    /// fort. Jede andere Taste stoppt die Diashow und kehrt zur
-    /// Ordnerauswahl zurück.
+    /// fort. Die ESC-Taste kehrt zur Ordnerauswahl zurück. Jede andere Taste
+    /// stoppt die Diashow ebenfalls.
     func handleKeyEvent(_ event: NSEvent) -> Bool {
+        // Ohne geöffneten Ordner (Willkommensbild) wird keine Taste verbraucht.
         guard isHandlingKeys else { return false }
+        if event.keyCode == 53 { // ESC: zurück zur Ordnerauswahl
+            stop()
+            return true
+        }
         if event.keyCode == 49 { // Leertaste: anhalten / fortsetzen
             toggleAutoAdvance()
             return true
@@ -88,14 +93,25 @@ final class AppState: ObservableObject {
     @Published private(set) var items: [SlideshowItem] = []
     @Published private(set) var currentIndex: Int = 0
     @Published private(set) var isAutoAdvancing = true
-    @Published private(set) var showCounter = false
+    @Published private(set) var showFilename = false
+
+    /// Das Bild, das gerade ausgewechselt wird. Es bleibt als untere Ebene
+    /// stehen, während das neue Bild darüber einblendet (echte Überblendung
+    /// statt Ausblenden ins Schwarze).
+    @Published private(set) var outgoingImage: NSImage?
+
+    /// Deckkraft der unteren (alten) Ebene. Sie wird synchronous zur
+    /// Überblendung von 1 auf 0 gefahren, damit das alte Bild langsam
+    /// ausblendet und die Ränder nicht hart abgeschnitten werden.
+    @Published private(set) var outgoingOpacity: Double = 0
 
     /// Das zuletzt gezeigte Bild. Bleibt erhalten, damit bei der Rückkehr zur
     /// Ordnerauswahl das letzte Bild im Fenster angezeigt werden kann.
     @Published private(set) var lastImage: NSImage?
 
     private var timer: Timer?
-    private var hideCounterTask: Task<Void, Never>?
+    private var hideFilenameTask: Task<Void, Never>?
+    private var clearOutgoingTask: Task<Void, Never>?
     private var mouseMonitor: Any?
     private var hideCursorTask: Task<Void, Never>?
     private var cursorHidden = false
@@ -118,6 +134,12 @@ final class AppState: ObservableObject {
         return ImageCache.image(at: items[currentIndex].url)
     }
 
+    /// Der Name der aktuell angezeigten Datei inklusive Endung.
+    var currentFilename: String {
+        guard items.indices.contains(currentIndex) else { return "" }
+        return items[currentIndex].url.lastPathComponent
+    }
+
     // MARK: - Ordner öffnen
 
     func chooseFolder() {
@@ -138,7 +160,7 @@ final class AppState: ObservableObject {
         items = Self.imageItems(in: url)
         startNewPass()
         restartTimer()
-        showCounterBriefly()
+        showFilenameBriefly()
         scheduleCursorHide()
         enterFullScreen()
     }
@@ -175,14 +197,14 @@ final class AppState: ObservableObject {
         currentIndex = playOrder[0]
     }
 
-    /// Blendet den Bildzähler kurz ein und wieder aus.
-    func showCounterBriefly() {
-        showCounter = true
-        hideCounterTask?.cancel()
-        hideCounterTask = Task { [weak self] in
+    /// Blendet den Dateinamen kurz ein und wieder aus.
+    func showFilenameBriefly() {
+        showFilename = true
+        hideFilenameTask?.cancel()
+        hideFilenameTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard !Task.isCancelled else { return }
-            self?.showCounter = false
+            self?.showFilename = false
         }
     }
 
@@ -215,12 +237,15 @@ final class AppState: ObservableObject {
 
         timer?.invalidate()
         timer = nil
-        hideCounterTask?.cancel()
-        hideCounterTask = nil
+        hideFilenameTask?.cancel()
+        hideFilenameTask = nil
+        clearOutgoingTask?.cancel()
+        clearOutgoingTask = nil
+        outgoingImage = nil
         hideCursorTask?.cancel()
         hideCursorTask = nil
         unhideCursor()
-        showCounter = false
+        showFilename = false
         isAutoAdvancing = true
 
         // Vollbild wieder verlassen, damit die Ordnerauswahl im Fenster steht.
@@ -231,50 +256,66 @@ final class AppState: ObservableObject {
         currentIndex = 0
     }
 
+    /// Wechselt entlang der aktuellen (zufälligen) Reihenfolge zum nächsten
+    /// Bild. Wird das Ende des Laufs erreicht, wird neu gemischt.
     func goNext() {
-        move(by: 1)
-    }
-
-    func goPrevious() {
-        move(by: -1)
-    }
-
-    /// Wechselt das Bild entlang der aktuellen (zufälligen) Reihenfolge.
-    /// Wird das Ende des Laufs erreicht, wird neu gemischt.
-    private func move(by step: Int) {
         guard !playOrder.isEmpty else { return }
-        if step > 0 {
-            playPosition += 1
-            if playPosition >= playOrder.count {
-                // Alle Bilder waren dran -> neu mischen.
-                startNewPass()
-            }
-        } else {
-            playPosition -= 1
-            if playPosition < 0 {
-                playPosition = playOrder.count - 1
-            }
+        // Das alte Bild als untere Ebene stehen lassen, damit beide Bilder
+        // während der Überblendung gleichzeitig sichtbar sind.
+        let outgoing = currentImage
+        playPosition += 1
+        if playPosition >= playOrder.count {
+            // Alle Bilder waren dran -> neu mischen.
+            startNewPass()
         }
         let index = playOrder[playPosition]
         if index != currentIndex, items.indices.contains(index) {
+            outgoingImage = outgoing
+            // Die untere Ebene sofort in voller Deckkraft zeigen, damit das alte
+            // Bild nicht hart verschwindet. Der Wert wird danach synchronous zur
+            // Überblendung von 1 auf 0 gefahren.
+            outgoingOpacity = 1
             withAnimation(.easeInOut(duration: Self.transitionDuration)) {
                 currentIndex = index
+                outgoingOpacity = 0
             }
+            scheduleOutgoingClear()
         }
         prefetchAdjacent()
         restartTimer()
-        showCounterBriefly()
+        showFilenameBriefly()
     }
 
-    /// Lädt Nachbarbilder im Hintergrund, damit der Übergang nicht reißt.
+    /// Das alte Bild nach der Übergangsdauer entfernen. Die Deckkraft ist zu
+    /// diesem Zeitpunkt bereits auf 0 gesunken, das Entfernen selbst läuft
+    /// animiert, damit nichts hart aufblitzt.
+    private func scheduleOutgoingClear() {
+        clearOutgoingTask?.cancel()
+        clearOutgoingTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.transitionDuration * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.easeInOut(duration: Self.transitionDuration)) {
+                    self?.outgoingImage = nil
+                    self?.outgoingOpacity = 0
+                }
+            }
+        }
+    }
+
+    /// Lädt die Nachbarbilder in Hintergrund, damit der Übergang nicht reißt.
+    ///
+    /// Die Reihenfolge steht nach dem Shuffle in `playOrder` fest. Geladen
+    /// werden daher die beiden Bilder, die in dieser Reihenfolge direkt auf das
+    /// aktuelle folgen, und die beiden davor — nicht die Nachbarschaft im
+    /// `items`-Array, die von der Anzeige Reihenfolge unabhängig ist.
     private func prefetchAdjacent() {
         let deltas = [-2, -1, 1, 2]
-        let idx = currentIndex
         var needed: [URL] = []
         for d in deltas {
-            let i = idx + d
-            guard items.indices.contains(i) else { continue }
-            needed.append(items[i].url)
+            let pos = playPosition + d
+            guard playOrder.indices.contains(pos) else { continue }
+            needed.append(items[playOrder[pos]].url)
         }
         guard !needed.isEmpty else { return }
         DispatchQueue.global(qos: .userInitiated).async {

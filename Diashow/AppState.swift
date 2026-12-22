@@ -111,9 +111,10 @@ final class AppState: ObservableObject {
 
     /// Das vorherige Bild. Es bleibt deckend als untere Ebene stehen, während
     /// das neue Bild darüber einblendet (echte Überblendung statt Ausblenden
-    /// ins Schwarze). Es wird erst beim nächsten Wechsel durch das neue
-    /// vorherige Bild ersetzt — so gibt es keine separate Ausblend-Animation,
-    /// bei der die Helligkeit in der Mitte der Überblendung einbrechen könnte.
+    /// ins Schwarze). Nach Ablauf der Überblendung wird es entfernt, damit es
+    /// bei abweichendem Seitenverhältnis nicht dauerhaft in den Freiräumen
+    /// des neuen Bildes durchscheint — so gibt es auch keine separate
+    /// Ausblend-Animation, bei der die Helligkeit einbrechen könnte.
     @Published private(set) var outgoingImage: NSImage?
 
     /// Das zuletzt gezeigte Bild. Bleibt erhalten, damit bei der Rückkehr zur
@@ -349,12 +350,28 @@ final class AppState: ObservableObject {
             withAnimation(.easeInOut(duration: Self.transitionDuration)) {
                 currentIndex = index
             }
+            if let outgoing {
+                scheduleOutgoingClear(for: outgoing)
+            }
         }
         prefetchAdjacent()
         restartTimer()
     }
 
 
+
+    /// Entfernt das untere Bild, sobald die Überblendung abgeschlossen ist.
+    /// Läuft in der Zwischenzeit ein weiterer Wechsel, gehört das untere
+    /// Bild bereits dem neueren Übergang — dann darf die ältere Aufgabe
+    /// es nicht entfernen.
+    private func scheduleOutgoingClear(for image: NSImage) {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64((Self.transitionDuration + 0.05) * 1_000_000_000))
+            if let current = self.outgoingImage, current === image {
+                self.outgoingImage = nil
+            }
+        }
+    }
 
     /// Lädt die Bilder in Hintergrund, die direkt auf das aktuelle folgen,
     /// damit der Übergang nicht reißt.

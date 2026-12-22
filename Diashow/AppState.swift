@@ -13,6 +13,21 @@ struct SlideshowItem: Identifiable {
     }
 }
 
+/// Metadaten einer Bilddatei (Maße und Aufnahmedatum), ausgelesen per ImageIO.
+struct ImageMetadata {
+    let dimensions: String?
+    let takenDate: String?
+}
+
+/// Speicher, damit `ImageMetadata` in `NSCache` abgelegt werden kann.
+private final class MetadataBox: NSObject {
+    let value: ImageMetadata
+
+    init(_ value: ImageMetadata) {
+        self.value = value
+    }
+}
+
 /// Kleiner In-Memory-Cache, damit große Ordner flüssig durchgeschaltet werden.
 enum ImageCache {
     private static let cache = NSCache<NSString, NSImage>()
@@ -93,25 +108,19 @@ final class AppState: ObservableObject {
     @Published private(set) var items: [SlideshowItem] = []
     @Published private(set) var currentIndex: Int = 0
     @Published private(set) var isAutoAdvancing = true
-    @Published private(set) var showFilename = false
 
-    /// Das Bild, das gerade ausgewechselt wird. Es bleibt als untere Ebene
-    /// stehen, während das neue Bild darüber einblendet (echte Überblendung
-    /// statt Ausblenden ins Schwarze).
+    /// Das vorherige Bild. Es bleibt deckend als untere Ebene stehen, während
+    /// das neue Bild darüber einblendet (echte Überblendung statt Ausblenden
+    /// ins Schwarze). Es wird erst beim nächsten Wechsel durch das neue
+    /// vorherige Bild ersetzt — so gibt es keine separate Ausblend-Animation,
+    /// bei der die Helligkeit in der Mitte der Überblendung einbrechen könnte.
     @Published private(set) var outgoingImage: NSImage?
-
-    /// Deckkraft der unteren (alten) Ebene. Sie wird synchronous zur
-    /// Überblendung von 1 auf 0 gefahren, damit das alte Bild langsam
-    /// ausblendet und die Ränder nicht hart abgeschnitten werden.
-    @Published private(set) var outgoingOpacity: Double = 0
 
     /// Das zuletzt gezeigte Bild. Bleibt erhalten, damit bei der Rückkehr zur
     /// Ordnerauswahl das letzte Bild im Fenster angezeigt werden kann.
     @Published private(set) var lastImage: NSImage?
 
     private var timer: Timer?
-    private var hideFilenameTask: Task<Void, Never>?
-    private var clearOutgoingTask: Task<Void, Never>?
     private var mouseMonitor: Any?
     private var hideCursorTask: Task<Void, Never>?
     private var cursorHidden = false
@@ -160,7 +169,6 @@ final class AppState: ObservableObject {
         items = Self.imageItems(in: url)
         startNewPass()
         restartTimer()
-        showFilenameBriefly()
         scheduleCursorHide()
         enterFullScreen()
     }
@@ -197,16 +205,85 @@ final class AppState: ObservableObject {
         currentIndex = playOrder[0]
     }
 
-    /// Blendet den Dateinamen kurz ein und wieder aus.
-    func showFilenameBriefly() {
-        showFilename = true
-        hideFilenameTask?.cancel()
-        hideFilenameTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled else { return }
-            self?.showFilename = false
+    /// Metadaten (Maße und Aufnahmedatum) der aktuell angezeigten Datei.
+    var currentMetadata: ImageMetadata {
+        guard items.indices.contains(currentIndex) else {
+            return ImageMetadata(dimensions: nil, takenDate: nil)
         }
+        return Self.metadata(for: items[currentIndex].url)
     }
+
+    /// Abspielposition und Gesamtzahl der Bilder, z. B. "17 / 240".
+    var progressText: String {
+        guard !items.isEmpty else { return "" }
+        return "\(min(playPosition + 1, items.count)) / \(items.count)"
+    }
+
+    // MARK: - Bild-Metadaten
+
+    private static let metadataCache = NSCache<NSString, MetadataBox>()
+
+    private static func metadata(for url: URL) -> ImageMetadata {
+        let key = url.path as NSString
+        if let cached = metadataCache.object(forKey: key) {
+            return cached.value
+        }
+        let metadata = loadMetadata(for: url)
+        metadataCache.setObject(MetadataBox(metadata), forKey: key)
+        return metadata
+    }
+
+    /// Liest Maße und Aufnahmedatum per ImageIO aus, decoding die Pixeldaten
+    /// dabei nicht — das ist auch bei großen Ordnern schnell.
+    private static func loadMetadata(for url: URL) -> ImageMetadata {
+        guard
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else {
+            return ImageMetadata(dimensions: nil, takenDate: nil)
+        }
+
+        var dimensions: String?
+        if let width = properties[kCGImagePropertyPixelWidth] as? Int,
+           let height = properties[kCGImagePropertyPixelHeight] as? Int {
+            dimensions = "\(width) × \(height)"
+        }
+
+        var takenDate: String?
+        if let rawValue = exifDate(from: properties),
+           let parsed = Self.exifDateFormatter.date(from: rawValue) {
+            takenDate = Self.displayDateFormatter.string(from: parsed)
+        }
+
+        return ImageMetadata(dimensions: dimensions, takenDate: takenDate)
+    }
+
+    /// Sucht das Aufnahmedatum in den Bilddaten: zuerst EXIF
+    /// "DateTimeOriginal", als Rückfall TIFF "DateTime".
+    private static func exifDate(from properties: [CFString: Any]) -> String? {
+        let exif = properties[kCGImagePropertyExifDictionary] as? [String: Any]
+        if let value = exif?["DateTimeOriginal"] as? String {
+            return value
+        }
+        let tiff = properties[kCGImagePropertyTIFFDictionary] as? [String: Any]
+        return tiff?["DateTime"] as? String
+    }
+
+    /// Das einzige von der EXIF-Norm erlaubte Format "yyyy:MM:dd HH:mm:ss".
+    private static let exifDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        return formatter
+    }()
+
+    /// Anzeigeformat des Datums, an die Regionaleinstellungen angepasst.
+    private static let displayDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter
+    }()
 
     private static func imageItems(in folder: URL) -> [SlideshowItem] {
         let fm = FileManager.default
@@ -237,15 +314,10 @@ final class AppState: ObservableObject {
 
         timer?.invalidate()
         timer = nil
-        hideFilenameTask?.cancel()
-        hideFilenameTask = nil
-        clearOutgoingTask?.cancel()
-        clearOutgoingTask = nil
         outgoingImage = nil
         hideCursorTask?.cancel()
         hideCursorTask = nil
         unhideCursor()
-        showFilename = false
         isAutoAdvancing = true
 
         // Vollbild wieder verlassen, damit die Ordnerauswahl im Fenster steht.
@@ -270,47 +342,29 @@ final class AppState: ObservableObject {
         }
         let index = playOrder[playPosition]
         if index != currentIndex, items.indices.contains(index) {
+            // Das alte Bild bleibt deckend als untere Ebene stehen; nur das neue
+            // blendet darüber ein. Die additive Überblendung hält die
+            // Helligkeit konstant, damit beim Crossfade nicht kurz dunkel wird.
             outgoingImage = outgoing
-            // Die untere Ebene sofort in voller Deckkraft zeigen, damit das alte
-            // Bild nicht hart verschwindet. Der Wert wird danach synchronous zur
-            // Überblendung von 1 auf 0 gefahren.
-            outgoingOpacity = 1
             withAnimation(.easeInOut(duration: Self.transitionDuration)) {
                 currentIndex = index
-                outgoingOpacity = 0
             }
-            scheduleOutgoingClear()
         }
         prefetchAdjacent()
         restartTimer()
-        showFilenameBriefly()
     }
 
-    /// Das alte Bild nach der Übergangsdauer entfernen. Die Deckkraft ist zu
-    /// diesem Zeitpunkt bereits auf 0 gesunken, das Entfernen selbst läuft
-    /// animiert, damit nichts hart aufblitzt.
-    private func scheduleOutgoingClear() {
-        clearOutgoingTask?.cancel()
-        clearOutgoingTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.transitionDuration * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                withAnimation(.easeInOut(duration: Self.transitionDuration)) {
-                    self?.outgoingImage = nil
-                    self?.outgoingOpacity = 0
-                }
-            }
-        }
-    }
 
-    /// Lädt die Nachbarbilder in Hintergrund, damit der Übergang nicht reißt.
+
+    /// Lädt die Bilder in Hintergrund, die direkt auf das aktuelle folgen,
+    /// damit der Übergang nicht reißt.
     ///
     /// Die Reihenfolge steht nach dem Shuffle in `playOrder` fest. Geladen
     /// werden daher die beiden Bilder, die in dieser Reihenfolge direkt auf das
-    /// aktuelle folgen, und die beiden davor — nicht die Nachbarschaft im
-    /// `items`-Array, die von der Anzeige Reihenfolge unabhängig ist.
+    /// aktuelle folgen — nicht die Nachbarschaft im `items`-Array, die von der
+    /// Anzeige Reihenfolge unabhängig ist.
     private func prefetchAdjacent() {
-        let deltas = [-2, -1, 1, 2]
+        let deltas = [1, 2]
         var needed: [URL] = []
         for d in deltas {
             let pos = playPosition + d

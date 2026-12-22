@@ -63,16 +63,16 @@ struct PlayerView: View {
             Color.black
                 .ignoresSafeArea()
 
-            // Untere Ebene: das alte Bild, blendet synchronous zur Überblendung
-            // von 1 auf 0 aus, damit beide Bilder gleichzeitig sichtbar sind
-            // und das alte nicht hart abgeschnitten wird.
+            // Untere Ebene: das alte Bild bleibt deckend stehen und dient als
+            // inaktive Basis. Das neue blendet oben *darauf* ein (0 auf 1),
+            // dadurch ergibt sich beim Überblenden eine konstante Helligkeit
+            // ((1-t)·alt + t·neu) statt eines dunklen Knicks in der Mitte.
             if let outgoing = state.outgoingImage {
                 Image(nsImage: outgoing)
                     .resizable()
                     .interpolation(.high)
                     .antialiased(true)
                     .aspectRatio(contentMode: .fit)
-                    .opacity(state.outgoingOpacity)
             }
 
             // Obere Ebene: das neue Bild, blendet von 0 auf 1 ein.
@@ -100,7 +100,10 @@ struct PlayerView: View {
             state.goNext()
         }
         .overlay(alignment: .bottom) {
-            filenameHUD
+            ZStack(alignment: .bottomTrailing) {
+                infoHUD
+                counterHUD
+            }
         }
     }
 
@@ -119,17 +122,49 @@ struct PlayerView: View {
         }
     }
 
-    private var filenameHUD: some View {
-        Text(state.currentFilename)
-            .font(.system(size: 14, weight: .medium, design: .monospaced))
-            .lineLimit(1)
-            .truncationMode(.middle)
+    /// Info-Leiste unten: Dateiname, Maße und Aufnahmedatum, mittig.
+    /// Sichtbar nur, solange die Diashow angehalten ist.
+    private var infoHUD: some View {
+        VStack(alignment: .center, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "pause.fill")
+                Text(state.currentFilename)
+                    .font(.system(size: 14, weight: .medium, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
             .foregroundStyle(.white.opacity(0.85))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.black.opacity(0.45), in: Capsule())
-            .opacity(state.showFilename ? 1 : 0)
-            .animation(.easeInOut(duration: 0.25), value: state.showFilename)
+
+            if let dimensions = state.currentMetadata.dimensions {
+                Text(dimensions)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+
+            if let takenDate = state.currentMetadata.takenDate {
+                Text(takenDate)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+        .frame(maxWidth: .infinity, alignment: .center)
+        .opacity(state.isAutoAdvancing ? 0 : 1)
+        .animation(.easeInOut(duration: 0.25), value: state.isAutoAdvancing)
+        .padding(.bottom, 24)
+    }
+
+    /// Abspielposition unten rechts, z. B. "17 / 240". Sichtbar nur, solange
+    /// die Diashow angehalten ist.
+    private var counterHUD: some View {
+        Text(state.progressText)
+            .font(.system(size: 14, weight: .medium, design: .monospaced))
+            .foregroundStyle(.white.opacity(0.85))
+            .opacity(state.isAutoAdvancing ? 0 : 1)
+            .animation(.easeInOut(duration: 0.25), value: state.isAutoAdvancing)
+            .padding(.trailing, 24)
             .padding(.bottom, 24)
     }
 }

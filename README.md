@@ -26,13 +26,26 @@ shuffled order — without repeats within a pass — in full screen.
 - macOS 14.0 or later
 - Xcode (Swift 5)
 
+## Download
+
+A prebuilt universal build (Apple Silicon and Intel) is attached to the
+[GitHub Releases](https://github.com/donnerstilzchen-ux/Diashow/releases)
+page — download the `Diashow-<version>-universal.zip`, unzip it, and drag
+`Diashow.app` into `/Applications`.
+
+> Note: the prebuilt app is signed with a free Personal Team, not notarized,
+> so macOS Gatekeeper will block the first launch. Right-click the app and
+> choose **Open** to allow it. A Developer ID-signed, notarized build will
+> open with a normal double-click.
+
 ## Build & run
 
 Open `Diashow.xcodeproj` in Xcode and run the **Diashow** scheme, or use
 the script, which builds into a predictable location:
 
 ```sh
-./build.sh   # produces build/Diashow.app
+./build.sh    # produces build/Diashow.app (Debug)
+./release.sh  # produces build/Diashow-<version>-universal.zip (Release)
 ```
 
 Note: the project uses automatic code signing with a free Personal Team

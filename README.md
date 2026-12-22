@@ -35,6 +35,7 @@ the script, which builds into a predictable location:
 ./build.sh   # produces build/Diashow.app
 ```
 
-Note: the project currently uses automatic code signing with no team
-configured and the placeholder bundle ID `com.example.Diashow`. Set both
-in the project settings before distributing the app.
+Note: the project uses automatic code signing with a free Personal Team
+and the bundle ID `com.donnerstilzchen.Diashow`. That is enough for local
+builds; distribution or App Store publishing requires an Apple Developer
+Program membership and a matching team.

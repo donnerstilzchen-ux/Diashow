@@ -9,7 +9,10 @@ shuffled order — without repeats within a pass — in full screen.
   after 5 minutes without any input (in any app, even while the app is in the
   background), or immediately via the „Show jetzt starten“ button. Empty
   folders are never started. After stopping, the folder stays selected and
-  the show starts again after another 5 idle minutes
+  the show starts again after another 5 idle minutes. While a video is
+  playing in the foreground app (video player or browser, detected via its
+  power assertion), the automatic start waits instead of interrupting it;
+  the „Show jetzt starten“ button starts immediately regardless
 - Shuffled playback, no repeats until every image has been shown once
 - Auto-advance every 5 seconds, with a smooth crossfade between images
 - Click to show the next image

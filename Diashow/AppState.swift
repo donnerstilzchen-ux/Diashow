@@ -243,6 +243,11 @@ final class AppState: ObservableObject {
         }
         let idleSeconds = Self.systemIdleSeconds()
         guard idleSeconds >= Self.idleStartInterval else { return }
+        // Während im Vordergrund ein Video läuft, warten: Der Idle-Zähler
+        // wird nicht neu gestartet, sodass die Show sofort startet, sobald
+        // das Video endet oder pausiert. Der „Jetzt starten“-Button umgeht
+        // dieses Gate, weil er `startSelectedFolder()` direkt aufruft.
+        if VideoPlaybackDetector.isVideoPlayingInFrontmostApp() { return }
         // Bei leeren Ordnern den Versuch drosseln, damit nicht jede Sekunde
         // gescannt wird; ein später hinzugefügtes Bild wird beim nächsten
         // Versuch (nach 10 s) trotzdem erkannt.

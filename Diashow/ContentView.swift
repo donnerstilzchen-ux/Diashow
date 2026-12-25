@@ -34,14 +34,7 @@ private struct WelcomeView: View {
                 }
                 .foregroundStyle(titleColor)
 
-                Button {
-                    state.chooseFolder()
-                } label: {
-                    Label("Ordner öffnen…", systemImage: "folder")
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                }
-                .controlSize(.large)
+                selectionControls
 
                 Spacer()
 
@@ -55,6 +48,83 @@ private struct WelcomeView: View {
         .onAppear {
             adoptSquareWindowProportions()
         }
+    }
+
+    @ViewBuilder
+    private var selectionControls: some View {
+        if let selected = state.selectedFolderURL, state.selectedFolderHasImages {
+            VStack(spacing: 12) {
+                Text(selected.lastPathComponent)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text("Startet automatisch nach 5 Minuten ohne Eingabe")
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .multilineTextAlignment(.center)
+                startButton
+                chooseOtherFolderButton
+            }
+            .contrastCard()
+        } else if let selected = state.selectedFolderURL {
+            VStack(spacing: 12) {
+                Text(selected.lastPathComponent)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text("Keine Bilder im Ordner")
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.85))
+                chooseOtherFolderButton
+            }
+            .contrastCard()
+        } else {
+            Button {
+                state.chooseFolder()
+            } label: {
+                Label("Ordner öffnen…", systemImage: "folder")
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .foregroundStyle(.black)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(.white))
+            }
+            .buttonStyle(.plain)
+            .contrastCard()
+        }
+    }
+
+    /// Primär-Button: weißer Hintergrund, schwarze Schrift — lesbar
+    /// unabhängig vom Hintergrundbild.
+    private var startButton: some View {
+        Button {
+            state.startSelectedFolder()
+        } label: {
+            Label("Show jetzt starten", systemImage: "play.fill")
+                .font(.headline)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .foregroundStyle(.black)
+                .background(RoundedRectangle(cornerRadius: 10).fill(.white))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Sekundär-Button: hell umrandeter, leicht aufgehellter Hintergrund
+    /// auf der dunklen Karte.
+    private var chooseOtherFolderButton: some View {
+        Button {
+            state.chooseFolder()
+        } label: {
+            Label("Anderer Ordner…", systemImage: "folder")
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .foregroundStyle(.white)
+                .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.18)))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.6), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     /// Bringt die Fensterproportionen auf quadratisch, damit das
@@ -105,5 +175,22 @@ private struct WelcomeView: View {
         state.lastImage == nil && Self.appIconImage == nil
             ? AnyShapeStyle(.tertiary)
             : AnyShapeStyle(.white.opacity(0.7))
+    }
+}
+
+/// Dunkle, leicht undurchsichtige Karte hinter der Auswahl, damit Text und
+/// Buttons unabhängig vom Hintergrundbild (Foto/App-Icon) lesbar bleiben.
+private struct ContrastCardModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(20)
+            .background(RoundedRectangle(cornerRadius: 16).fill(Color.black.opacity(0.55)))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.25), lineWidth: 1))
+    }
+}
+
+private extension View {
+    func contrastCard() -> some View {
+        modifier(ContrastCardModifier())
     }
 }

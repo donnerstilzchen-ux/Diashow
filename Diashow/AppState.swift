@@ -105,6 +105,11 @@ final class AppState: ObservableObject {
     }
 
     @Published private(set) var folderURL: URL?
+    /// Zuletzt gewählte Ordnerauswahl. Bleibt nach `stop()` erhalten, damit
+    /// die Show nach Inaktivität erneut starten kann.
+    @Published private(set) var selectedFolderURL: URL?
+    /// Ob der gewählte Ordner (bei Auswahl bzw. beim Startversuch) Bilder enthält.
+    @Published private(set) var selectedFolderHasImages: Bool = false
     @Published private(set) var items: [SlideshowItem] = []
     @Published private(set) var currentIndex: Int = 0
     @Published private(set) var isAutoAdvancing = true
@@ -122,12 +127,20 @@ final class AppState: ObservableObject {
     @Published private(set) var lastImage: NSImage?
 
     private var timer: Timer?
+    private var idlePollTimer: Timer?
+    /// Zeitpunkt des letzten Auto-Start-Versuchs, damit ein leerer Ordner
+    /// nicht bei jedem Poll-Tick neu gescannt wird.
+    private var lastIdleStartAttempt: Date?
     private var mouseMonitor: Any?
     private var hideCursorTask: Task<Void, Never>?
     private var cursorHidden = false
 
     /// Wartezeit ohne Mausbewegung, nach der der Mauszeiger verschwindet.
     private static let cursorIdleInterval: TimeInterval = 3
+
+    /// Systemweite Inaktivität, nach der eine gespeicherte Ordnerauswahl
+    /// automatisch startet.
+    private static let idleStartInterval: TimeInterval = 5 * 60
 
     /// Zufällige Lauf-Reihenfolge (Indizes in `items`). Innerhalb eines Laufs
     /// wird jedes Bild genau einmal gezeigt; danach wird neu gemischt.
@@ -161,17 +174,100 @@ final class AppState: ObservableObject {
         panel.prompt = "Öffnen"
         panel.message = "Wähle einen Ordner mit Bildern aus."
         if panel.runModal() == .OK, let url = panel.url {
-            open(url)
+            selectFolder(url)
         }
     }
 
+    /// Speichert die Auswahl, ohne die Show sofort zu starten. Sie startet
+    /// automatisch nach systemweiter Inaktivität (siehe Idle-Polling) oder
+    /// per „Jetzt starten“-Button.
+    func selectFolder(_ url: URL) {
+        selectedFolderURL = url
+        selectedFolderHasImages = !Self.imageItems(in: url).isEmpty
+        startIdlePoll()
+    }
+
+    /// Startet die gespeicherte Auswahl. Leere Ordner werden nicht gestartet
+    /// (auch nicht per Button). Das frische Scannen erkennt Bilder, die erst
+    /// nach der Auswahl in den Ordner gelegt wurden.
+    func startSelectedFolder() {
+        guard let url = selectedFolderURL, folderURL == nil else { return }
+        let scanned = Self.imageItems(in: url)
+        selectedFolderHasImages = !scanned.isEmpty
+        guard !scanned.isEmpty else { return }
+        open(url, items: scanned)
+    }
+
     func open(_ url: URL) {
+        open(url, items: Self.imageItems(in: url))
+    }
+
+    private func open(_ url: URL, items: [SlideshowItem]) {
+        stopIdlePoll()
         folderURL = url
-        items = Self.imageItems(in: url)
+        self.items = items
         startNewPass()
         restartTimer()
         scheduleCursorHide()
         enterFullScreen()
+    }
+
+    // MARK: - Idle-Auto-Start
+
+    /// Prüft in kurzen Abständen systemweit (alle Apps, auch im Hintergrund),
+    /// ob seit der letzten Eingabe `idleStartInterval` vergangen ist, und
+    /// startet dann die gespeicherte Auswahl. Polling statt Event-Monitoren,
+    /// weil lokale Monitore nur Eingaben an diese App sehen und globale
+    /// Tastatur-Monitore Accessibility-Berechtigung erfordern.
+    private func startIdlePoll() {
+        stopIdlePoll()
+        guard selectedFolderURL != nil, folderURL == nil else { return }
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.checkIdleStart()
+            }
+        }
+        idlePollTimer = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+
+    private func stopIdlePoll() {
+        idlePollTimer?.invalidate()
+        idlePollTimer = nil
+    }
+
+    private func checkIdleStart() {
+        guard selectedFolderURL != nil, folderURL == nil else {
+            stopIdlePoll()
+            return
+        }
+        let idleSeconds = Self.systemIdleSeconds()
+        guard idleSeconds >= Self.idleStartInterval else { return }
+        // Bei leeren Ordnern den Versuch drosseln, damit nicht jede Sekunde
+        // gescannt wird; ein später hinzugefügtes Bild wird beim nächsten
+        // Versuch (nach 10 s) trotzdem erkannt.
+        if !selectedFolderHasImages,
+           let last = lastIdleStartAttempt, Date().timeIntervalSince(last) < 10 {
+            return
+        }
+        lastIdleStartAttempt = Date()
+        startSelectedFolder()
+    }
+
+    /// Sekunden seit der letzten Eingabe, systemweit über alle Apps. Es zählt
+    /// die kürzeste Zeit über Tastatur, Maus und Scroll, damit eine Eingabe
+    /// in irgendeiner App den Zähler zurücksetzt.
+    private static func systemIdleSeconds() -> TimeInterval {
+        let eventTypes: [CGEventType] = [
+            .keyDown,
+            .leftMouseDown, .rightMouseDown, .otherMouseDown,
+            .mouseMoved,
+            .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+            .scrollWheel,
+        ]
+        return eventTypes.map {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0)
+        }.min() ?? 0
     }
 
     /// Schaltet das Hauptfenster in den Vollbildmodus, damit die Diashow
@@ -327,6 +423,10 @@ final class AppState: ObservableObject {
         folderURL = nil
         items = []
         currentIndex = 0
+
+        // Die Auswahl bleibt gespeichert: nach erneuter Inaktivität startet
+        // die Show von selbst wieder.
+        startIdlePoll()
     }
 
     /// Wechselt entlang der aktuellen (zufälligen) Reihenfolge zum nächsten

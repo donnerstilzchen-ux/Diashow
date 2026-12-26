@@ -12,6 +12,10 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 480, minHeight: 320)
+        .onAppear {
+            // Schließen dieses Fensters wird ab hier in Ausblenden umgewandelt.
+            state.attachMainWindowDelegateIfNeeded()
+        }
     }
 }
 

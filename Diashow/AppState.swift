@@ -47,6 +47,10 @@ enum ImageCache {
 
 @MainActor
 final class AppState: ObservableObject {
+    /// Die einzige Instanz: Wird von `WindowGroup` und `MenuBarExtra` geteilt,
+    /// damit die globalen Event-Monitore nur einmal registriert werden.
+    static let shared = AppState()
+
     static let imageFileExtensions: Set<String> = [
         "jpg", "jpeg", "png", "heic", "heif", "tiff", "tif", "gif", "bmp", "webp",
     ]
@@ -56,7 +60,7 @@ final class AppState: ObservableObject {
     private static var allInstances: [AppState] = []
     private var keyboardMonitor: Any?
 
-    init() {
+    private init() {
         Self.allInstances.append(self)
         // Tastatureingaben appweit abfangen, unabhängig davon, welche View
         // gerade den erstenResponder ist. Verarbeitete Tasten werden verbraucht;
@@ -113,6 +117,10 @@ final class AppState: ObservableObject {
     @Published private(set) var items: [SlideshowItem] = []
     @Published private(set) var currentIndex: Int = 0
     @Published private(set) var isAutoAdvancing = true
+    /// Ob das Hauptfenster sichtbar ist (für die Menüleisten-Steuerung).
+    @Published private(set) var isWindowVisible: Bool = false
+    /// Ob das Hauptfenster im Vollbildmodus ist (für die Menüleisten-Steuerung).
+    @Published private(set) var isFullScreen: Bool = false
 
     /// Das vorherige Bild. Es bleibt deckend als untere Ebene stehen, während
     /// das neue Bild darüber einblendet (echte Überblendung statt Ausblenden
@@ -134,6 +142,7 @@ final class AppState: ObservableObject {
     private var mouseMonitor: Any?
     private var hideCursorTask: Task<Void, Never>?
     private var cursorHidden = false
+    private var mainWindowDelegate: MainWindowDelegate?
 
     /// Wartezeit ohne Mausbewegung, nach der der Mauszeiger verschwindet.
     private static let cursorIdleInterval: TimeInterval = 3
@@ -163,9 +172,146 @@ final class AppState: ObservableObject {
         return items[currentIndex].url.lastPathComponent
     }
 
+    // MARK: - Abgeleitete Zustände (Menüleisten-Steuerung)
+
+    /// Ob gerade eine Diashow läuft (Ordner geöffnet).
+    var isPlaying: Bool {
+        folderURL != nil
+    }
+
+    /// Ob die gespeicherte Auswahl gestartet werden kann.
+    var canStartSelectedFolder: Bool {
+        folderURL == nil && selectedFolderURL != nil && selectedFolderHasImages
+    }
+
+    /// Status-Zeile für das Menüleisten-Menü, z. B. „Läuft: Urlaub · 17 / 240“.
+    var statusText: String {
+        if let folderURL {
+            let position = progressText.isEmpty ? "" : " · \(progressText)"
+            return isAutoAdvancing
+                ? "Läuft: \(folderURL.lastPathComponent)\(position)"
+                : "Pausiert: \(folderURL.lastPathComponent)\(position)"
+        }
+        if let selectedFolderURL {
+            return selectedFolderHasImages
+                ? "Bereit: \(selectedFolderURL.lastPathComponent)"
+                : "Kein Ordner mit Bildern: \(selectedFolderURL.lastPathComponent)"
+        }
+        return "Kein Ordner gewählt"
+    }
+
+    /// Symbol der Menüleisten-Schaltfläche je nach Zustand: Bilderstapel
+    /// im Leerlauf, Play/Pause, solange eine Show läuft.
+    var menuBarIconName: String {
+        if isPlaying {
+            return isAutoAdvancing ? "play.fill" : "pause.fill"
+        }
+        return "photo.stack.fill"
+    }
+
+    // MARK: - Fenster
+
+    /// Ob das Fenster das echte Hauptfenster ist. Das von `MenuBarExtra`
+    /// erzeugte `NSStatusBarWindow` ist kein `NSPanel`, steht aber in
+    /// `NSApp.windows` vorne und hat Level `NSStatusWindowLevel` sowie
+    /// keine Titelleiste; der `NSOpenPanel` ist ein `NSPanel`. Nur ein
+    /// Fenster mit normalem Level und Titelleiste ist das Hauptfenster.
+    private static func isMainWindow(_ window: NSWindow) -> Bool {
+        window.level == NSWindow.Level.normal
+            && !(window is NSPanel)
+            && window.styleMask.contains(.titled)
+    }
+
+    private func mainWindow() -> NSWindow? {
+        NSApp.windows.first { Self.isMainWindow($0) }
+    }
+
+    private func visibleMainWindow() -> NSWindow? {
+        NSApp.windows.first { Self.isMainWindow($0) && $0.isVisible }
+    }
+
+    /// Blendet das Hauptfenster ein, z. B. aus dem Menüleisten-Menü oder beim
+    /// Idle-Auto-Start. Erhält das Fensterobjekt, das durch Ausblenden
+    /// (`orderOut`) erhalten bleibt.
+    func showMainWindow() {
+        attachMainWindowDelegateIfNeeded()
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = mainWindow() {
+            window.makeKeyAndOrderFront(nil)
+            isWindowVisible = true
+        }
+    }
+
+    /// Blendet das Hauptfenster aus, ohne es zu schließen: Der `AppState`
+    /// (inkl. Idle-Polling) und das Fenster bleiben erhalten. Im
+    /// Hintergrundbetrieb läuft die App ohne Dock-Symbol weiter.
+    func hideMainWindow(_ window: NSWindow? = nil) {
+        (window ?? mainWindow())?.orderOut(nil)
+        isWindowVisible = false
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    func refreshWindowVisibility() {
+        if let window = mainWindow() {
+            isWindowVisible = window.isVisible
+            isFullScreen = window.styleMask.contains(.fullScreen)
+        }
+    }
+
+    /// Wird gerufen, wenn das Hauptfenster den Vollbildmodus betritt.
+    func handleFullScreenEnter() {
+        isFullScreen = true
+    }
+
+    /// Wird gerufen, wenn das Hauptfenster den Vollbildmodus verlässt.
+    /// Läuft noch eine Show, war der Abbruch mit hoher Wahrscheinlichkeit
+    /// ESC: Das System interpretiert ESC im Vollbild als Vollbild-Abbruch
+    /// und leitet das Event gar nicht erst an die App weiter. Der Abbruch
+    /// selbst ist dann das Signal, die Show zu beenden. Beim eigenen
+    /// `exitFullScreen()` aus `stop()` ist `folderURL` bereits `nil`, also
+    /// greift dieser Zweig dort nicht ein.
+    func handleFullScreenExit() {
+        isFullScreen = false
+        if folderURL != nil {
+            stop()
+        }
+    }
+
+    /// Setzt den Window-Delegate, der Schließen in Ausblenden umwandelt.
+    func attachMainWindowDelegateIfNeeded() {
+        guard let window = mainWindow() else { return }
+        if let delegate = mainWindowDelegate, window.delegate === delegate { return }
+        let delegate = MainWindowDelegate()
+        delegate.state = self
+        mainWindowDelegate = delegate
+        window.delegate = delegate
+        isWindowVisible = window.isVisible
+    }
+
+    /// Schließen des Hauptfensters: Schließ-Request immer abfangen und
+    /// stattdessen ausblenden. Läuft eine Show, wird sie zuerst beendet,
+    /// sodass beim nächsten Einblenden die Ordnerauswahl gezeigt wird.
+    /// Gibt immer `false` zurück (Fenster wird nicht geschlossen).
+    func handleMainWindowCloseRequest(window: NSWindow) -> Bool {
+        if folderURL != nil {
+            stop()
+            // `exitFullScreen()` läuft asynchron; kurz warten, bis die
+            // Vollbild-Übergangsanimation abgeschlossen ist.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.hideMainWindow(window)
+            }
+        } else {
+            hideMainWindow(window)
+        }
+        return false
+    }
+
     // MARK: - Ordner öffnen
 
     func chooseFolder() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -209,6 +355,10 @@ final class AppState: ObservableObject {
         startNewPass()
         restartTimer()
         scheduleCursorHide()
+        // Erst einblenden, dann Vollbild: `enterFullScreen()` läuft im
+        // nächsten RunLoop-Durchlauf und findet so auch ein vorher
+        // ausgeblendetes Fenster (z. B. beim Idle-Auto-Start).
+        showMainWindow()
         enterFullScreen()
     }
 
@@ -279,8 +429,7 @@ final class AppState: ObservableObject {
     /// randlos über den ganzen Bildschirm läuft.
     private func enterFullScreen() {
         DispatchQueue.main.async {
-            // NSOpenPanel ist eine NSPanel-Unterklasse und wird so übersprungen.
-            guard let window = NSApp.windows.first(where: { !($0 is NSPanel) && $0.isVisible }) else { return }
+            guard let window = self.visibleMainWindow() else { return }
             guard !window.styleMask.contains(.fullScreen) else { return }
             window.toggleFullScreen(nil)
         }
@@ -289,8 +438,7 @@ final class AppState: ObservableObject {
     /// Verlässt den Vollbildmodus wieder, z. B. bei der Rückkehr zur
     /// Ordnerauswahl.
     private func exitFullScreen() {
-        // NSOpenPanel ist eine NSPanel-Unterklasse und wird so übersprungen.
-        guard let window = NSApp.windows.first(where: { !($0 is NSPanel) && $0.isVisible }) else { return }
+        guard let window = visibleMainWindow() else { return }
         guard window.styleMask.contains(.fullScreen) else { return }
         window.toggleFullScreen(nil)
     }
@@ -566,5 +714,32 @@ final class AppState: ObservableObject {
         }
         timer = t
         RunLoop.main.add(t, forMode: .common)
+    }
+}
+
+/// Fängt Schließen des Hauptfensters ab und wandelt es in Ausblenden um
+/// (siehe `AppState.handleMainWindowCloseRequest`).
+@MainActor
+final class MainWindowDelegate: NSObject, NSWindowDelegate {
+    weak var state: AppState?
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        state?.handleMainWindowCloseRequest(window: sender) ?? false
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        state?.refreshWindowVisibility()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        state?.refreshWindowVisibility()
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        state?.handleFullScreenEnter()
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        state?.handleFullScreenExit()
     }
 }

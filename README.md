@@ -20,6 +20,12 @@ shuffled order — without repeats within a pass — in full screen.
   pixel dimensions, EXIF capture date, and the position (e.g. `17 / 240`)
 - Cursor hides automatically after 3 seconds without mouse movement
 - Supported formats: JPG, PNG, HEIC/HEIF, TIFF, GIF, BMP, WebP
+- Closing the window does not quit the app: it hides in the background
+  (no Dock icon) and stays controllable via the menu bar icon — status,
+  folder selection, start, pause/resume, next image, stop, show/hide the
+  window, and quit. Closing the window during a show first stops the show,
+  so the next time the window is shown it displays the folder selection
+  again. The idle auto-start keeps working while hidden.
 
 ## Controls
 
@@ -28,6 +34,8 @@ shuffled order — without repeats within a pass — in full screen.
 | Click | Next image |
 | Space | Pause / resume auto-advance |
 | ESC (or any other key) | Stop and return to folder selection |
+| Close window (⌘W) | Stop the show if one is running, then hide in the background |
+| Menu bar icon | Status, folder selection, start, pause/resume, next image, stop, show/hide window, quit |
 
 ## Requirements
 

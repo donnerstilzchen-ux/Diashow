@@ -121,6 +121,8 @@ final class AppState: ObservableObject {
     @Published private(set) var isWindowVisible: Bool = false
     /// Ob das Hauptfenster im Vollbildmodus ist (für die Menüleisten-Steuerung).
     @Published private(set) var isFullScreen: Bool = false
+    /// Ob gerade eine manuelle Update-Prüfung läuft (Hilfemenü-Eintrag deaktivieren).
+    @Published private(set) var isCheckingForUpdates = false
 
     /// Das vorherige Bild. Es bleibt deckend als untere Ebene stehen, während
     /// das neue Bild darüber einblendet (echte Überblendung statt Ausblenden
@@ -427,11 +429,31 @@ final class AppState: ObservableObject {
 
     /// Schaltet das Hauptfenster in den Vollbildmodus, damit die Diashow
     /// randlos über den ganzen Bildschirm läuft.
-    private func enterFullScreen() {
-        DispatchQueue.main.async {
-            guard let window = self.visibleMainWindow() else { return }
-            guard !window.styleMask.contains(.fullScreen) else { return }
-            window.toggleFullScreen(nil)
+    ///
+    /// `toggleFullScreen` wirkt nur auf ein sichtbares Key-Fenster. Beim
+    /// Start aus dem Menüleisten-Menü (oder dem Idle-Auto-Start) war das
+    /// Fenster vorher ausgeblendet und die App im Hintergrundmodus
+    /// (`.accessory`): `makeKeyAndOrderFront` und die Aktivierung laufen
+    /// asynchron, sodass ein einmaliger Versuch zu früh scheitern und still
+    /// abbrechen kann. Daher wird so lange wiederholt, bis das Fenster
+    /// sichtbar und Key-Fenster ist — höchstens ca. 2 s, und nur solange
+    /// die Show noch läuft.
+    private func enterFullScreen(attempt: Int = 0) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.folderURL != nil else { return }
+            guard let window = self.mainWindow(),
+                  !window.styleMask.contains(.fullScreen) else { return }
+            if window.isVisible && window.isKeyWindow {
+                window.toggleFullScreen(nil)
+                return
+            }
+            // Sichtbarmachung noch nicht abgeschlossen: erneut anfordern
+            // und in 100 ms noch einmal versuchen.
+            window.makeKeyAndOrderFront(nil)
+            guard attempt < 20 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                self.enterFullScreen(attempt: attempt + 1)
+            }
         }
     }
 
@@ -714,6 +736,49 @@ final class AppState: ObservableObject {
         }
         timer = t
         RunLoop.main.add(t, forMode: .common)
+    }
+
+    /// Prüft manuell gegen die neueste GitHub-Release und meldet das Ergebnis per Dialog.
+    func checkForUpdates() {
+        guard !isCheckingForUpdates else { return }
+        isCheckingForUpdates = true
+        Task { @MainActor in
+            defer { isCheckingForUpdates = false }
+            switch await UpdateChecker.checkForUpdate() {
+            case .upToDate(let current, let latest):
+                presentUpdateAlert(
+                    messageText: "Diashow ist aktuell",
+                    informativeText: "Version \(latest) ist die neueste verfügbare Version. Sie verwenden Version \(current).",
+                    buttons: ["OK"]
+                )
+            case .updateAvailable(let current, let latest, let releaseURL):
+                let response = presentUpdateAlert(
+                    messageText: "Update verfügbar",
+                    informativeText: "Version \(latest) ist verfügbar. Sie verwenden Version \(current).",
+                    buttons: ["Download", "Später"]
+                )
+                if response == .alertFirstButtonReturn {
+                    NSWorkspace.shared.open(releaseURL)
+                }
+            case .failed(let error):
+                print("Update-Prüfung fehlgeschlagen: \(error)")
+                presentUpdateAlert(
+                    messageText: "Update-Prüfung fehlgeschlagen",
+                    informativeText: "Die Verbindung zum Update-Server ist fehlgeschlagen. Bitte prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+                    buttons: ["OK"]
+                )
+            }
+        }
+    }
+
+    private func presentUpdateAlert(messageText: String, informativeText: String, buttons: [String]) -> NSApplication.ModalResponse {
+        let alert = NSAlert()
+        alert.messageText = messageText
+        alert.informativeText = informativeText
+        for title in buttons {
+            alert.addButton(withTitle: title)
+        }
+        return alert.runModal()
     }
 }
 

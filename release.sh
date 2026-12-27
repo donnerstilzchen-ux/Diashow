@@ -2,6 +2,9 @@
 # release.sh — builds a universal Release build and zips it for distribution:
 #   <project root>/build/Diashow-<version>-universal.zip
 #
+# Before releasing, bump MARKETING_VERSION in project.pbxproj (Debug and
+# Release) to match the release tag — both the zip name and the in-app
+# update check derive from it.
 # Upload the zip as an asset of a GitHub Release (not into the git history).
 # NOTE: with a free Personal Team the app is only signed for local use —
 # visitors will hit Gatekeeper. For a downloadable build, switch to a

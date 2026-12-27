@@ -26,6 +26,8 @@ shuffled order — without repeats within a pass — in full screen.
   window, and quit. Closing the window during a show first stops the show,
   so the next time the window is shown it displays the folder selection
   again. The idle auto-start keeps working while hidden.
+- Help menu → „Nach Updates suchen“ checks the GitHub Releases page for a
+  newer version and offers to open the release page for the download.
 
 ## Controls
 

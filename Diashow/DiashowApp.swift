@@ -26,6 +26,22 @@ struct DiashowApp: App {
                 .environmentObject(state)
         }
         .defaultSize(width: 720, height: 720)
+        .commands {
+            // Ersetzt den Standard-Eintrag „Diashow Help“ durch die
+            // deutsche Bedienungsanleitung.
+            CommandGroup(replacing: .help) {
+                Button("Diashow Hilfe") {
+                    HelpWindowController.shared.showHelp()
+                }
+
+                Divider()
+
+                Button("Nach Updates suchen") {
+                    state.checkForUpdates()
+                }
+                .disabled(state.isCheckingForUpdates)
+            }
+        }
 
         MenuBarExtra {
             MenuBarContent(state: state)

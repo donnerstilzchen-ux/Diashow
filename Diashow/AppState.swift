@@ -28,20 +28,117 @@ private final class MetadataBox: NSObject {
     }
 }
 
-/// Kleiner In-Memory-Cache, damit große Ordner flüssig durchgeschaltet werden.
+/// Begrenzter In-Memory-Cache, damit große Ordner flüssig durchgeschaltet
+/// werden. Bilder werden beim Laden auf die Anzeigegröße verkleinert
+/// (längste Kante = `maxPixelDimension` Pixel), statt in voller
+/// Originalauflösung gehalten zu werden: Ein 24-MP-Foto belegt sonst
+/// ~96 MB unkomprimiert, auf einem 2560er-Display reichen ~17 MB.
+/// Ohne `totalCostLimit`/`countLimit` wuchs der Cache mit jeder gezeigten
+/// Datei unbegrenzt weiter; `NSCache` räumt ohne Limits nur bei
+/// System-Speicher Druck auf. Die Kosten werden aus der tatsächlichen
+/// Pixelzahl berechnet (RGBA, 4 Byte/Pixel), damit das Limit auch bei
+/// unterschiedlich großen Bildern greift.
 enum ImageCache {
-    private static let cache = NSCache<NSString, NSImage>()
+    private static let totalCostLimit = 256 * 1024 * 1024
+    private static let countLimit = 8
 
-    static func image(at url: URL) -> NSImage? {
-        let key = url.path as NSString
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.totalCostLimit = totalCostLimit
+        cache.countLimit = countLimit
+        return cache
+    }()
+
+    static func image(at url: URL, maxPixelDimension: Int) -> NSImage? {
+        let maxPixelDimension = max(1, maxPixelDimension)
+        // Die Anzeigegröße im Schlüssel mitführen, damit ein
+        // Auflösungswechsel keine Thumbnails der alten Größe liefert.
+        let key = "\(url.path)@\(maxPixelDimension)" as NSString
         if let cached = cache.object(forKey: key) {
             return cached
         }
-        let image = NSImage(contentsOf: url)
-        if let image {
-            cache.setObject(image, forKey: key)
+        guard let loaded = load(at: url, maxPixelDimension: maxPixelDimension) else {
+            return nil
         }
-        return image
+        cache.setObject(loaded.image, forKey: key, cost: loaded.cost)
+        return loaded.image
+    }
+
+    /// Leert den Cache, z. B. beim Beenden der Diashow. Stärkere Referenzen
+    /// an einzelnen Bildern (z. B. `lastImage`) bleiben unberührt.
+    static func removeAll() {
+        cache.removeAllObjects()
+    }
+
+    /// Lädt das Bild auf höchstens `maxPixelDimension` Pixel längste Kante
+    /// und gibt es samt Speicherkosten (Byte) zurück. Die eigentliche
+    /// Dekodierung erfolgt direkt in Zielgröße, nicht erst in voller
+    /// Auflösung und dann verkleinert.
+    private static func load(at url: URL, maxPixelDimension: Int) -> (image: NSImage, cost: Int)? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+            return loadFallback(at: url, maxPixelDimension: maxPixelDimension)
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelDimension,
+        ]
+        if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+            let image = NSImage(
+                cgImage: cgImage,
+                size: NSSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
+            )
+            return (image, cgImage.width * cgImage.height * 4)
+        }
+        // Kein Thumbnail verfügbar (z. B. GIF) — alter Ladeweg.
+        return loadFallback(at: url, maxPixelDimension: maxPixelDimension)
+    }
+
+    /// Fallback für Formate ohne Thumbnail-Erzeugung: `NSImage(contentsOf:)`,
+    /// danach bei Bedarf auf Anzeigegröße heruntergerechnet, damit auch
+    /// diese Bilder das Cache-Limit einhalten.
+    private static func loadFallback(at url: URL, maxPixelDimension: Int) -> (image: NSImage, cost: Int)? {
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        guard
+            let largest = image.representations
+                .compactMap({ $0 as? NSBitmapImageRep })
+                .max(by: { $0.pixelsWide * $0.pixelsHigh < $1.pixelsWide * $1.pixelsHigh }),
+            let cgImage = largest.cgImage
+        else {
+            // Keine Bitmap-Repräsentation: Kosten nicht aus Pixelzahlen
+            // ableitbar; das `countLimit` begrenzt solche Einträge.
+            return (image, 0)
+        }
+        guard max(largest.pixelsWide, largest.pixelsHigh) > maxPixelDimension else {
+            return (image, largest.pixelsWide * largest.pixelsHigh * 4)
+        }
+        return downscaled(cgImage, maxPixelDimension: maxPixelDimension)
+    }
+
+    private static func downscaled(_ cgImage: CGImage, maxPixelDimension: Int) -> (image: NSImage, cost: Int)? {
+        let longest = max(cgImage.width, cgImage.height)
+        guard longest > maxPixelDimension else {
+            return (NSImage(cgImage: cgImage, size: NSSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))),
+                    cgImage.width * cgImage.height * 4)
+        }
+        let scale = Double(maxPixelDimension) / Double(longest)
+        let targetWidth = max(1, Int((Double(cgImage.width) * scale).rounded()))
+        let targetHeight = max(1, Int((Double(cgImage.height) * scale).rounded()))
+        guard let context = CGContext(
+            data: nil,
+            width: targetWidth,
+            height: targetHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: targetWidth * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
+        guard let scaled = context.makeImage() else { return nil }
+        return (
+            NSImage(cgImage: scaled, size: NSSize(width: CGFloat(targetWidth), height: CGFloat(targetHeight))),
+            scaled.width * scaled.height * 4
+        )
     }
 }
 
@@ -78,6 +175,19 @@ final class AppState: ObservableObject {
                 Self.allInstances.forEach { $0.noteMouseActivity() }
             }
             return event
+        }
+        // Bildschirm geht aus (Inaktivität, Deckel zu, System-Sleep): eine
+        // laufende Vollbild-Show pausieren, damit sie nach dem Aufwachen
+        // nicht weiterläuft, während niemand hinschaut.
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification] {
+            screenOffObservers.append(workspaceCenter.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in
+                    self?.handleScreenOff()
+                }
+            })
         }
     }
 
@@ -142,6 +252,7 @@ final class AppState: ObservableObject {
     /// nicht bei jedem Poll-Tick neu gescannt wird.
     private var lastIdleStartAttempt: Date?
     private var mouseMonitor: Any?
+    private var screenOffObservers: [NSObjectProtocol] = []
     private var hideCursorTask: Task<Void, Never>?
     private var cursorHidden = false
     private var mainWindowDelegate: MainWindowDelegate?
@@ -162,10 +273,20 @@ final class AppState: ObservableObject {
 
     private static let transitionDuration: TimeInterval = 0.5
 
+    /// Längste Kante in Pixeln des Displays, auf dem das Hauptfenster
+    /// steht (Punkte × `backingScaleFactor`). Wird hier auf dem
+    /// Main-Thread bestimmt und an `ImageCache` übergeben, damit dort
+    /// kein `NSScreen`-Zugriff aus dem Hintergrund-Thread nötig ist.
+    private var displayMaxPixelDimension: Int {
+        let screen = mainWindow()?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        guard let screen else { return 2560 }
+        return max(1, Int((max(screen.frame.width, screen.frame.height) * screen.backingScaleFactor).rounded()))
+    }
+
     /// Das aktuell anzuzeigende Bild.
     var currentImage: NSImage? {
         guard items.indices.contains(currentIndex) else { return nil }
-        return ImageCache.image(at: items[currentIndex].url)
+        return ImageCache.image(at: items[currentIndex].url, maxPixelDimension: displayMaxPixelDimension)
     }
 
     /// Der Name der aktuell angezeigten Datei inklusive Endung.
@@ -287,6 +408,19 @@ final class AppState: ObservableObject {
         if folderURL != nil {
             stop()
         }
+    }
+
+    /// Wird gerufen, wenn der Bildschirm ausgeht (`screensDidSleep`) oder das
+    /// System in den Schlaf geht (`willSleep`, z. B. Deckel zu). Nur eine
+    /// laufende Show im Vollbild wird pausiert — Fenster im normalen Modus
+    /// bleiben unberührt. Es wird bewusst nicht automatisch fortgesetzt:
+    /// Nach dem Aufwachen entscheidet der Nutzer über Leertaste bzw.
+    /// Menüleiste. Der Vollbildstatus wird am Fenster selbst geprüft, nicht
+    /// nur am (ggf. veralteten) `isFullScreen`-Flag.
+    func handleScreenOff() {
+        guard folderURL != nil, isAutoAdvancing else { return }
+        guard mainWindow()?.styleMask.contains(.fullScreen) ?? isFullScreen else { return }
+        pause()
     }
 
     /// Setzt den Window-Delegate, der Schließen in Ausblenden umwandelt.
@@ -608,6 +742,11 @@ final class AppState: ObservableObject {
         items = []
         currentIndex = 0
 
+        // Bild-Cache leeren: Er ist statisch und würde sonst bis zum
+        // App-Ende alle jemals gezeigten Bilder behalten. `lastImage`
+        // hält das zuletzt gezeigte Bild selbst, daher ist das sicher.
+        ImageCache.removeAll()
+
         // Die Auswahl bleibt gespeichert: nach erneuter Inaktivität startet
         // die Show von selbst wieder.
         startIdlePoll()
@@ -673,9 +812,12 @@ final class AppState: ObservableObject {
             needed.append(items[playOrder[pos]].url)
         }
         guard !needed.isEmpty else { return }
+        // Anzeigegröße vorher auf dem Main-Thread bestimmen; im
+        // Hintergrund-Thread wird nur noch dekodiert.
+        let maxPixelDimension = displayMaxPixelDimension
         DispatchQueue.global(qos: .userInitiated).async {
             for url in needed {
-                _ = ImageCache.image(at: url)
+                _ = ImageCache.image(at: url, maxPixelDimension: maxPixelDimension)
             }
         }
     }

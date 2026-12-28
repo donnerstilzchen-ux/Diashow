@@ -17,7 +17,9 @@ shuffled order — without repeats within a pass — in full screen.
 - Auto-advance every 5 seconds, with a smooth crossfade between images
 - Click to show the next image
 - Pause with the space bar; while paused, an overlay shows the filename,
-  pixel dimensions, EXIF capture date, and the position (e.g. `17 / 240`)
+  pixel dimensions, EXIF capture date, and the position (e.g. `17 / 240`).
+  A full-screen show also pauses automatically when the screen goes to
+  sleep (or the system sleeps); resume it with the space bar or the menu bar
 - Cursor hides automatically after 3 seconds without mouse movement
 - Supported formats: JPG, PNG, HEIC/HEIF, TIFF, GIF, BMP, WebP
 - Closing the window does not quit the app: it hides in the background

@@ -15,6 +15,7 @@
 		A100000000000000000000A5 /* VideoPlaybackDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B5 /* VideoPlaybackDetector.swift */; };
 		A100000000000000000000A6 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B6 /* UpdateChecker.swift */; };
 		A100000000000000000000A7 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B7 /* HelpView.swift */; };
+		A100000000000000000000C1 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000C2 /* Localizable.xcstrings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -26,6 +27,7 @@
 		A100000000000000000000B5 /* VideoPlaybackDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlaybackDetector.swift; sourceTree = "<group>"; };
 		A100000000000000000000B6 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		A100000000000000000000B7 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpView.swift; sourceTree = "<group>"; };
+		A100000000000000000000C2 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = textbundle; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A100000000000000000000C0 /* Diashow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Diashow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -59,6 +61,7 @@
 				A100000000000000000000B5 /* VideoPlaybackDetector.swift */,
 				A100000000000000000000B6 /* UpdateChecker.swift */,
 				A100000000000000000000B7 /* HelpView.swift */,
+				A100000000000000000000C2 /* Localizable.xcstrings */,
 			);
 			path = Diashow;
 			sourceTree = "<group>";
@@ -112,6 +115,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				de,
 				Base,
 			);
 			mainGroup = A100000000000000000000D0;
@@ -130,6 +134,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				01AD6D9430D5B15200A59AAE /* Harlekin.icon in Resources */,
+				A100000000000000000000C1 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

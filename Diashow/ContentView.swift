@@ -30,9 +30,9 @@ private struct WelcomeView: View {
                 Spacer()
 
                 VStack(spacing: 8) {
-                    Text("Diashow Spezial")
+                    Text("Diashow Special")
                         .font(.largeTitle.bold())
-                    Text("Zufall ohne Wiederholungen pro Durchlauf")
+                    Text("Random order, no repeats per pass")
                         .font(.callout)
                         .multilineTextAlignment(.center)
                 }
@@ -42,7 +42,7 @@ private struct WelcomeView: View {
 
                 Spacer()
 
-                Text("Leertaste für Pause. Mausklick wechselt das Bild.")
+                Text("Space bar pauses. Click changes the image.")
                     .font(.caption)
                     .foregroundStyle(hintColor)
             }
@@ -63,7 +63,7 @@ private struct WelcomeView: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text("Startet automatisch nach 5 Minuten ohne Eingabe")
+                Text("Starts automatically after 5 minutes without input")
                     .font(.callout)
                     .foregroundStyle(.white.opacity(0.85))
                     .multilineTextAlignment(.center)
@@ -78,7 +78,7 @@ private struct WelcomeView: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text("Keine Bilder im Ordner")
+                Text("No images in folder")
                     .font(.callout)
                     .foregroundStyle(.white.opacity(0.85))
                 chooseOtherFolderButton
@@ -88,7 +88,7 @@ private struct WelcomeView: View {
             Button {
                 state.chooseFolder()
             } label: {
-                Label("Ordner öffnen…", systemImage: "folder")
+                Label("Open Folder…", systemImage: "folder")
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .foregroundStyle(.black)
@@ -105,7 +105,7 @@ private struct WelcomeView: View {
         Button {
             state.startSelectedFolder()
         } label: {
-            Label("Show jetzt starten", systemImage: "play.fill")
+            Label("Start Show Now", systemImage: "play.fill")
                 .font(.headline)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -121,7 +121,7 @@ private struct WelcomeView: View {
         Button {
             state.chooseFolder()
         } label: {
-            Label("Anderer Ordner…", systemImage: "folder")
+            Label("Different Folder…", systemImage: "folder")
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .foregroundStyle(.white)

@@ -189,17 +189,26 @@ final class AppState: ObservableObject {
     /// Status-Zeile für das Menüleisten-Menü, z. B. „Läuft: Urlaub · 17 / 240“.
     var statusText: String {
         if let folderURL {
-            let position = progressText.isEmpty ? "" : " · \(progressText)"
-            return isAutoAdvancing
-                ? "Läuft: \(folderURL.lastPathComponent)\(position)"
-                : "Pausiert: \(folderURL.lastPathComponent)\(position)"
+            let name = folderURL.lastPathComponent
+            if progressText.isEmpty {
+                return String(format: NSLocalizedString(
+                    isAutoAdvancing ? "status.playing" : "status.paused",
+                    comment: ""
+                ), name)
+            }
+            return String(format: NSLocalizedString(
+                isAutoAdvancing ? "status.playingPosition" : "status.pausedPosition",
+                comment: ""
+            ), name, progressText)
         }
         if let selectedFolderURL {
-            return selectedFolderHasImages
-                ? "Bereit: \(selectedFolderURL.lastPathComponent)"
-                : "Kein Ordner mit Bildern: \(selectedFolderURL.lastPathComponent)"
+            let name = selectedFolderURL.lastPathComponent
+            if selectedFolderHasImages {
+                return String(format: NSLocalizedString("status.ready", comment: ""), name)
+            }
+            return String(format: NSLocalizedString("status.noImagesFolder", comment: ""), name)
         }
-        return "Kein Ordner gewählt"
+        return String(localized: "status.noFolder")
     }
 
     /// Symbol der Menüleisten-Schaltfläche je nach Zustand: Bilderstapel
@@ -319,8 +328,8 @@ final class AppState: ObservableObject {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
-        panel.prompt = "Öffnen"
-        panel.message = "Wähle einen Ordner mit Bildern aus."
+        panel.prompt = String(localized: "folderPanel.prompt")
+        panel.message = String(localized: "folderPanel.message")
         if panel.runModal() == .OK, let url = panel.url {
             selectFolder(url)
         }
@@ -747,15 +756,15 @@ final class AppState: ObservableObject {
             switch await UpdateChecker.checkForUpdate() {
             case .upToDate(let current, let latest):
                 presentUpdateAlert(
-                    messageText: "Diashow ist aktuell",
-                    informativeText: "Version \(latest) ist die neueste verfügbare Version. Sie verwenden Version \(current).",
+                    messageText: String(localized: "update.upToDate.title"),
+                    informativeText: String(format: NSLocalizedString("update.upToDate.info", comment: ""), latest, current),
                     buttons: ["OK"]
                 )
             case .updateAvailable(let current, let latest, let releaseURL):
                 let response = presentUpdateAlert(
-                    messageText: "Update verfügbar",
-                    informativeText: "Version \(latest) ist verfügbar. Sie verwenden Version \(current).",
-                    buttons: ["Download", "Später"]
+                    messageText: String(localized: "update.available.title"),
+                    informativeText: String(format: NSLocalizedString("update.available.info", comment: ""), latest, current),
+                    buttons: [String(localized: "Download"), String(localized: "Later")]
                 )
                 if response == .alertFirstButtonReturn {
                     NSWorkspace.shared.open(releaseURL)
@@ -763,8 +772,8 @@ final class AppState: ObservableObject {
             case .failed(let error):
                 print("Update-Prüfung fehlgeschlagen: \(error)")
                 presentUpdateAlert(
-                    messageText: "Update-Prüfung fehlgeschlagen",
-                    informativeText: "Die Verbindung zum Update-Server ist fehlgeschlagen. Bitte prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
+                    messageText: String(localized: "update.failed.title"),
+                    informativeText: String(localized: "update.failed.info"),
                     buttons: ["OK"]
                 )
             }

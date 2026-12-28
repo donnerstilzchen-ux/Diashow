@@ -28,15 +28,15 @@ struct DiashowApp: App {
         .defaultSize(width: 720, height: 720)
         .commands {
             // Ersetzt den Standard-Eintrag „Diashow Help“ durch die
-            // deutsche Bedienungsanleitung.
+            // Bedienungsanleitung.
             CommandGroup(replacing: .help) {
-                Button("Diashow Hilfe") {
+                Button("Diashow Help") {
                     HelpWindowController.shared.showHelp()
                 }
 
                 Divider()
 
-                Button("Nach Updates suchen") {
+                Button("Check for Updates") {
                     state.checkForUpdates()
                 }
                 .disabled(state.isCheckingForUpdates)
@@ -73,24 +73,24 @@ private struct MenuBarContent: View {
         Divider()
 
         if state.isPlaying {
-            Button(state.isAutoAdvancing ? "Pause" : "Fortsetzen") {
+            Button(state.isAutoAdvancing ? "Pause" : "Resume") {
                 state.toggleAutoAdvance()
             }
             // Im Vollbild bleibt das Menü hinter dem Vollbild versteckt;
             // der Bildwechsel geht dort per Klick, also Eintrag ausblenden.
             if !state.isFullScreen {
-                Button("Nächstes Bild") {
+                Button("Next Image") {
                     state.goNext()
                 }
             }
-            Button("Stoppen") {
+            Button("Stop") {
                 state.stop()
             }
         } else {
-            Button("Ordner wählen…") {
+            Button("Choose Folder…") {
                 state.chooseFolder()
             }
-            Button("Show starten") {
+            Button("Start Show") {
                 state.startSelectedFolder()
             }
             .disabled(!state.canStartSelectedFolder)
@@ -98,7 +98,7 @@ private struct MenuBarContent: View {
 
         Divider()
 
-        Button(state.isWindowVisible ? "Fenster ausblenden" : "Fenster einblenden") {
+        Button(state.isWindowVisible ? "Hide Window" : "Show Window") {
             if state.isWindowVisible {
                 state.hideMainWindow()
             } else {
@@ -108,7 +108,7 @@ private struct MenuBarContent: View {
 
         Divider()
 
-        Button("Diashow beenden") {
+        Button("Quit Diashow") {
             NSApp.terminate(nil)
         }
     }

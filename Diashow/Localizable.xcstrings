@@ -1,0 +1,690 @@
+{
+  "sourceLanguage" : "en",
+  "version" : "1.0",
+  "strings" : {
+    "Check for Updates" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach Updates suchen"
+          }
+        }
+      }
+    },
+    "Choose Folder…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner wählen…"
+          }
+        }
+      }
+    },
+    "Diashow Help" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diashow Hilfe"
+          }
+        }
+      }
+    },
+    "Diashow Special" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diashow Spezial"
+          }
+        }
+      }
+    },
+    "Different Folder…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anderer Ordner…"
+          }
+        }
+      }
+    },
+    "Download" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download"
+          }
+        }
+      }
+    },
+    "Hide Window" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fenster ausblenden"
+          }
+        }
+      }
+    },
+    "Later" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Später"
+          }
+        }
+      }
+    },
+    "Next Image" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nächstes Bild"
+          }
+        }
+      }
+    },
+    "No images in folder" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Bilder im Ordner"
+          }
+        }
+      }
+    },
+    "Open Folder…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner öffnen…"
+          }
+        }
+      }
+    },
+    "Pause" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause"
+          }
+        }
+      }
+    },
+    "Put JPG, PNG, HEIC, TIFF, GIF, BMP, or WebP files in the folder." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lege JPG-, PNG-, HEIC-, TIFF-, GIF-, BMP- oder WebP-Dateien in den Ordner."
+          }
+        }
+      }
+    },
+    "Quit Diashow" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diashow beenden"
+          }
+        }
+      }
+    },
+    "Random order, no repeats per pass" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zufall ohne Wiederholungen pro Durchlauf"
+          }
+        }
+      }
+    },
+    "Resume" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortsetzen"
+          }
+        }
+      }
+    },
+    "Show Window" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fenster einblenden"
+          }
+        }
+      }
+    },
+    "Space bar pauses. Click changes the image." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leertaste für Pause. Mausklick wechselt das Bild."
+          }
+        }
+      }
+    },
+    "Start Show" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show starten"
+          }
+        }
+      }
+    },
+    "Start Show Now" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show jetzt starten"
+          }
+        }
+      }
+    },
+    "Starts automatically after 5 minutes without input" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Startet automatisch nach 5 Minuten ohne Eingabe"
+          }
+        }
+      }
+    },
+    "Stop" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stoppen"
+          }
+        }
+      }
+    },
+    "folderPanel.message" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle einen Ordner mit Bildern aus."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a folder with images."
+          }
+        }
+      }
+    },
+    "folderPanel.prompt" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        }
+      }
+    },
+    "help.formats" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JPG, JPEG, PNG, HEIC, HEIF, TIFF, GIF, BMP und WebP"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JPG, JPEG, PNG, HEIC, HEIF, TIFF, GIF, BMP or WebP"
+          }
+        }
+      }
+    },
+    "help.manualTitle" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diashow – zufällige Bildershow ohne Wiederholungen pro Durchlauf"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diashow – random slideshow with no repeats per pass"
+          }
+        }
+      }
+    },
+    "help.section.1" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. Ordner und Start"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. Folder and Start"
+          }
+        }
+      }
+    },
+    "help.section.1.p1" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Ordner öffnen…“ (ggf. „Anderer Ordner…“) wählen: %1$@, auch in Unterordnern. Die Auswahl wird gespeichert, die Show startet noch nicht; ohne unterstützte Bilder keine Show."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose “Open Folder…” (or “Different Folder…” if one is already selected): %1$@, including in subfolders. The selection is saved, but the show does not start yet; without supported images, no show is possible."
+          }
+        }
+      }
+    },
+    "help.section.1.p2" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Show jetzt starten“ startet sofort im Vollbild. Sonst startet sie nach 5 Minuten ohne Eingabe in keiner App – auch im Hintergrund. Läuft ein Video, wartet der automatische Start bis zu dessen Ende oder Pause; der manuelle Start wartet nicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Start Show Now” starts immediately in full screen. Otherwise, it starts after 5 minutes without input in any app — even in the background. If a video is playing, automatic start waits until it ends or pauses; manual start does not wait."
+          }
+        }
+      }
+    },
+    "help.section.1.p3" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach dem Stoppen bleibt der Ordner gespeichert; die Show startet nach 5 weiteren Minuten ohne Eingabe wieder."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After stopping, the folder stays saved; the show starts again after 5 more minutes without input."
+          }
+        }
+      }
+    },
+    "help.section.2" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. Während der Show"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2. During the Show"
+          }
+        }
+      }
+    },
+    "help.section.2.p1" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zufällige Reihenfolge, jedes Bild genau einmal pro Durchlauf, dann neu gemischt. Automatischer Wechsel alle 5 Sekunden mit Überblendung; Klick wechselt sofort weiter."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Random order, each image exactly once per pass, then reshuffled. Automatic change every 5 seconds with a crossfade; a click changes immediately."
+          }
+        }
+      }
+    },
+    "help.section.2.p2" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leertaste: Pause/Fortsetzen; beim Fortsetzen wechselt die Show sofort weiter. In der Pause zeigt die Anzeige unten Dateiname, Maße, Aufnahmedatum (EXIF, sofern vorhanden) und Position (z. B. „17 / 240“)."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space bar: pause/resume; on resume the show changes immediately. While paused, the display at the bottom shows the file name, dimensions, capture date (EXIF, if available), and position (e.g. “17 / 240”)."
+          }
+        }
+      }
+    },
+    "help.section.3" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. Beenden und Menüleiste"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3. Quit and Menu Bar"
+          }
+        }
+      }
+    },
+    "help.section.3.p1" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ESC oder eine beliebige andere Taste beendet die Show und kehrt zur Ordnerauswahl zurück. ⌘W beendet eine laufende Show zuerst und blendet das Fenster dann aus."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ESC or any other key ends the show and returns to folder selection. ⌘W first ends a running show, then hides the window."
+          }
+        }
+      }
+    },
+    "help.section.3.p2" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen beendet Diashow nicht: Sie läuft ohne Dock-Symbol im Hintergrund und ist über die Menüleiste erreichbar – dort: Status, „Ordner wählen…“, „Show starten“, „Pause“/„Fortsetzen“, „Nächstes Bild“ (außer im Vollbild), „Stoppen“, „Fenster einblenden“/„Fenster ausblenden“, „Diashow beenden“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closing does not quit Diashow: it runs in the background without a Dock icon and is reachable via the menu bar — there: status, “Choose Folder…”, “Start Show”, “Pause”/“Resume”, “Next Image” (except in full screen), “Stop”, “Show Window”/“Hide Window”, “Quit Diashow”."
+          }
+        }
+      }
+    },
+    "help.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bedienungsanleitung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User Guide"
+          }
+        }
+      }
+    },
+    "help.version" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %1$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %1$@"
+          }
+        }
+      }
+    },
+    "status.noFolder" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Ordner gewählt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No folder selected"
+          }
+        }
+      }
+    },
+    "status.noImagesFolder" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Ordner mit Bildern: %1$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No folder with images: %1$@"
+          }
+        }
+      }
+    },
+    "status.paused" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert: %1$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused: %1$@"
+          }
+        }
+      }
+    },
+    "status.pausedPosition" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausiert: %1$@ · %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused: %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "status.playing" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läuft: %1$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playing: %1$@"
+          }
+        }
+      }
+    },
+    "status.playingPosition" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Läuft: %1$@ · %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playing: %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "status.ready" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereit: %1$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ready: %1$@"
+          }
+        }
+      }
+    },
+    "update.available.info" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %1$@ ist verfügbar. Sie verwenden Version %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %1$@ is available. You are using version %2$@."
+          }
+        }
+      }
+    },
+    "update.available.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update verfügbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Available"
+          }
+        }
+      }
+    },
+    "update.failed.info" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verbindung zum Update-Server ist fehlgeschlagen. Bitte prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection to the update server failed. Please check your internet connection and try again."
+          }
+        }
+      }
+    },
+    "update.failed.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update-Prüfung fehlgeschlagen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Check Failed"
+          }
+        }
+      }
+    },
+    "update.upToDate.info" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %1$@ ist die neueste verfügbare Version. Sie verwenden Version %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %1$@ is the latest available version. You are using version %2$@."
+          }
+        }
+      }
+    },
+    "update.upToDate.title" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diashow ist aktuell"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diashow is up to date"
+          }
+        }
+      }
+    }
+  }
+}

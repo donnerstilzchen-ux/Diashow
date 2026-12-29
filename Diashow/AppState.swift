@@ -30,17 +30,23 @@ private final class MetadataBox: NSObject {
 
 /// Begrenzter In-Memory-Cache, damit große Ordner flüssig durchgeschaltet
 /// werden. Bilder werden beim Laden auf die Anzeigegröße verkleinert
-/// (längste Kante = `maxPixelDimension` Pixel), statt in voller
-/// Originalauflösung gehalten zu werden: Ein 24-MP-Foto belegt sonst
-/// ~96 MB unkomprimiert, auf einem 2560er-Display reichen ~17 MB.
+/// (längste Kante = `maxPixelDimension` Pixel, durch `AppState`
+/// auf 2560 Pixel gedeckelt), statt in voller Originalauflösung gehalten
+/// zu werden: Ein 24-MP-Foto belegt sonst ~96 MB unkomprimiert, auf
+/// 2560er-Längste Kante reichen ~14 MB (16:9).
 /// Ohne `totalCostLimit`/`countLimit` wuchs der Cache mit jeder gezeigten
 /// Datei unbegrenzt weiter; `NSCache` räumt ohne Limits nur bei
 /// System-Speicher Druck auf. Die Kosten werden aus der tatsächlichen
 /// Pixelzahl berechnet (RGBA, 4 Byte/Pixel), damit das Limit auch bei
-/// unterschiedlich großen Bildern greift.
+/// unterschiedlich großen Bildern greift. Die Limits sind auf das
+/// Arbeits-Set zugeschnitten (aktuelles + unteres Überblendungsbild +
+/// ein vorgefetchtes Bild): 128 MB decken 4 quadratische 2560er-Bilder
+/// (~26 MB) ab, `countLimit` 4 verhindert, dass bei kleinen Bildern
+/// mehr Einträge gehalten werden, als jemals gleichzeitig gebraucht
+/// werden.
 enum ImageCache {
-    private static let totalCostLimit = 256 * 1024 * 1024
-    private static let countLimit = 8
+    private static let totalCostLimit = 128 * 1024 * 1024
+    private static let countLimit = 4
 
     private static let cache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
@@ -64,8 +70,10 @@ enum ImageCache {
         return loaded.image
     }
 
-    /// Leert den Cache, z. B. beim Beenden der Diashow. Stärkere Referenzen
-    /// an einzelnen Bildern (z. B. `lastImage`) bleiben unberührt.
+    /// Leert den Cache, z. B. beim Beenden der Diashow oder bei Speicher
+    /// Druck. Stärkere Referenzen an einzelnen Bildern (z. B.
+    /// `outgoingImage`) bleiben unberührt; die starken Bitmap-Referenzen
+    /// in `AppState` werden separat freigegeben.
     static func removeAll() {
         cache.removeAllObjects()
     }
@@ -76,7 +84,7 @@ enum ImageCache {
     /// Auflösung und dann verkleinert.
     private static func load(at url: URL, maxPixelDimension: Int) -> (image: NSImage, cost: Int)? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-            return loadFallback(at: url, maxPixelDimension: maxPixelDimension)
+            return nil
         }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -89,28 +97,22 @@ enum ImageCache {
             )
             return (image, cgImage.width * cgImage.height * 4)
         }
-        // Kein Thumbnail verfügbar (z. B. GIF) — alter Ladeweg.
-        return loadFallback(at: url, maxPixelDimension: maxPixelDimension)
+        // Kein Thumbnail verfügbar (z. B. GIF) — nur den ersten Frame
+        // laden und herunterrechnen.
+        return loadFirstFrame(at: url, maxPixelDimension: maxPixelDimension)
     }
 
-    /// Fallback für Formate ohne Thumbnail-Erzeugung: `NSImage(contentsOf:)`,
-    /// danach bei Bedarf auf Anzeigegröße heruntergerechnet, damit auch
-    /// diese Bilder das Cache-Limit einhalten.
-    private static func loadFallback(at url: URL, maxPixelDimension: Int) -> (image: NSImage, cost: Int)? {
-        guard let image = NSImage(contentsOf: url) else { return nil }
+    /// Fallback für Formate ohne Thumbnail-Erzeugung: Nur der erste Frame
+    /// wird dekodiert und bei Bedarf auf Anzeigegröße heruntergerechnet.
+    /// `NSImage(contentsOf:)` wird bewusst nicht benutzt: Es dekodiert
+    /// die volle Auflösung (und bei GIFs alle Frames), wodurch der
+    /// Speicher-Spitzenbelegung und die Kostenberechnung aus der größten
+    /// Repräsentation das Cache-Limit umgehen würden.
+    private static func loadFirstFrame(at url: URL, maxPixelDimension: Int) -> (image: NSImage, cost: Int)? {
         guard
-            let largest = image.representations
-                .compactMap({ $0 as? NSBitmapImageRep })
-                .max(by: { $0.pixelsWide * $0.pixelsHigh < $1.pixelsWide * $1.pixelsHigh }),
-            let cgImage = largest.cgImage
-        else {
-            // Keine Bitmap-Repräsentation: Kosten nicht aus Pixelzahlen
-            // ableitbar; das `countLimit` begrenzt solche Einträge.
-            return (image, 0)
-        }
-        guard max(largest.pixelsWide, largest.pixelsHigh) > maxPixelDimension else {
-            return (image, largest.pixelsWide * largest.pixelsHigh * 4)
-        }
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { return nil }
         return downscaled(cgImage, maxPixelDimension: maxPixelDimension)
     }
 
@@ -189,6 +191,45 @@ final class AppState: ObservableObject {
                 }
             })
         }
+        // Speicher-Druck: `NSCache` räumt sich selbst, starke Referenzen
+        // an Bitmaps (`lastImage`) aber nicht. Daher hier explizit freigeben.
+        let pressureSource = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.warning, .critical],
+            queue: .main
+        )
+        pressureSource.setEventHandler { [weak self] in
+            Task { @MainActor in
+                self?.handleMemoryPressure()
+            }
+        }
+        pressureSource.activate()
+        memoryPressureSource = pressureSource
+        restoreSelectedFolder()
+    }
+
+    /// Stellt die in den Voreinstellungen gespeicherte Ordnerauswahl wieder
+    /// her, damit der Idle-Auto-Start nach einem Neustart (z. B. als
+    /// Anmeldeobjekt) ohne erneute Auswahl funktioniert. Ordner, die es
+    /// nicht mehr gibt, werden verworfen.
+    private func restoreSelectedFolder() {
+        guard let path = UserDefaults.standard.string(forKey: Self.selectedFolderDefaultsKey) else { return }
+        let url = URL(fileURLWithPath: path)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            UserDefaults.standard.removeObject(forKey: Self.selectedFolderDefaultsKey)
+            return
+        }
+        selectedFolderURL = url
+        selectedFolderHasImages = !Self.imageItems(in: url).isEmpty
+        startIdlePoll()
+    }
+
+    /// Gibt Bitmaps frei, die `NSCache` nicht selbst räumen kann. Die
+    /// Ordnerauswahl lädt das Hintergrundbild aus `lastImageURL` bei
+    /// Bedarf neu, daher ist das Freigeben jederzeit sicher.
+    func handleMemoryPressure() {
+        ImageCache.removeAll()
+        lastImage = nil
     }
 
     /// Ob gerade eine Diashow läuft (Ordner geöffnet). Nur dann steuert
@@ -220,8 +261,14 @@ final class AppState: ObservableObject {
 
     @Published private(set) var folderURL: URL?
     /// Zuletzt gewählte Ordnerauswahl. Bleibt nach `stop()` erhalten, damit
-    /// die Show nach Inaktivität erneut starten kann.
+    /// die Show nach Inaktivität erneut starten kann. Wird zusätzlich in
+    /// den Voreinstellungen gespeichert, damit sie auch nach einem
+    /// Neustart — z. B. als Anmeldeobjekt — für den Idle-Auto-Start
+    /// verfügbar ist.
     @Published private(set) var selectedFolderURL: URL?
+
+    /// Voreinstellungs-Schlüssel für die gespeicherte Ordnerauswahl.
+    private static let selectedFolderDefaultsKey = "selectedFolderURL"
     /// Ob der gewählte Ordner (bei Auswahl bzw. beim Startversuch) Bilder enthält.
     @Published private(set) var selectedFolderHasImages: Bool = false
     @Published private(set) var items: [SlideshowItem] = []
@@ -242,9 +289,24 @@ final class AppState: ObservableObject {
     /// Ausblend-Animation, bei der die Helligkeit einbrechen könnte.
     @Published private(set) var outgoingImage: NSImage?
 
-    /// Das zuletzt gezeigte Bild. Bleibt erhalten, damit bei der Rückkehr zur
-    /// Ordnerauswahl das letzte Bild im Fenster angezeigt werden kann.
+    /// Das zuletzt gezeigte Bild, in Fenstergröße dekodiert, damit bei der
+    /// Rückkehr zur Ordnerauswahl das letzte Bild im Fenster angezeigt
+    /// werden kann. Es wird erst beim Einblenden der Ordnerauswahl aus
+    /// `lastImageURL` geladen — nicht in Anzeigegröße vorgehalten, damit
+    /// im Hintergrundbetrieb (Fenster ausgeblendet) kein großes Bitmap
+    /// dauerhaft steckt. `NSCache`-Purging bei Speicher Druck greift
+    /// hier nicht, daher wird die starke Referenz beim Ausblenden und
+    /// bei Speicher Druck explizit freigegeben.
     @Published private(set) var lastImage: NSImage?
+
+    /// Datei des zuletzt gezeigten Bildes; bleibt erhalten, damit das
+    /// Hintergrundbild der Ordnerauswahl in Fenstergröße nachgeladen
+    /// werden kann, ohne das große Anzeigebitmap zu behalten.
+    private var lastImageURL: URL?
+
+    /// Speicher-Druck-Quelle: gibt starke Bitmap-Referenzen frei, die
+    /// `NSCache` nicht selbst räumen kann.
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
 
     private var timer: Timer?
     private var idlePollTimer: Timer?
@@ -269,18 +331,59 @@ final class AppState: ObservableObject {
     private var playOrder: [Int] = []
     private var playPosition = 0
 
+    /// Ob die laufende Show automatisch per Idle-Timer gestartet wurde.
+    /// Nach automatischem Start zeigt die Rückkehr kein Willkommen-Fenster:
+    /// Das Fenster wird beim Beenden gleich wieder ausgeblendet (die Show
+    /// ist eine inaktive Hintergrund-Funktion). Nur beim Erststart und
+    /// nach manuellem Start bleibt die Ordnerauswahl sichtbar.
+    private var startedAutomatically = false
+
     private static let autoAdvanceInterval: TimeInterval = 5
 
     private static let transitionDuration: TimeInterval = 0.5
 
-    /// Längste Kante in Pixeln des Displays, auf dem das Hauptfenster
-    /// steht (Punkte × `backingScaleFactor`). Wird hier auf dem
-    /// Main-Thread bestimmt und an `ImageCache` übergeben, damit dort
-    /// kein `NSScreen`-Zugriff aus dem Hintergrund-Thread nötig ist.
+    /// Höchste Längste Kante in Pixeln, in der ein Bild dekodiert wird.
+    /// Auf 2560 gedeckelt, unabhängig von der Display-Auflösung: Ein
+    /// 6K-Bild belegt sonst ~78 MB unkomprimiert, bei 2560 reichen
+    /// ~14 MB (16:9). Bei einer 5-Sekunden-Diashow im `fit`-Modus ist
+    /// der Unterschied am ganzen Bildschirm praktisch unsichtbar.
+    private static let maxPixelDimensionCap = 2560
+
+    /// Längste Kante in Pixeln des Hauptfensters (Punkte ×
+    /// `backingScaleFactor`), auf `maxPixelDimensionCap` gedeckelt.
+    /// Aus der Fenstergröße statt der Bildschirmgröße, damit ein
+    /// verkleinertes Fenster keine übergroßen Bitmaps dekodiert; im
+    /// Vollbildmodus ist Fenstergröße = Bildschirmgröße. Wird hier auf
+    /// dem Main-Thread bestimmt und an `ImageCache` übergeben, damit
+    /// dort kein `NSScreen`-Zugriff aus dem Hintergrund-Thread nötig ist.
     private var displayMaxPixelDimension: Int {
-        let screen = mainWindow()?.screen ?? NSScreen.main ?? NSScreen.screens.first
-        guard let screen else { return 2560 }
-        return max(1, Int((max(screen.frame.width, screen.frame.height) * screen.backingScaleFactor).rounded()))
+        let pixelDimension: Int
+        if let window = mainWindow() {
+            pixelDimension = Int((max(window.frame.width, window.frame.height) * window.backingScaleFactor).rounded())
+        } else if let screen = NSScreen.main ?? NSScreen.screens.first {
+            pixelDimension = Int((max(screen.frame.width, screen.frame.height) * screen.backingScaleFactor).rounded())
+        } else {
+            return Self.maxPixelDimensionCap
+        }
+        return max(1, min(Self.maxPixelDimensionCap, pixelDimension))
+    }
+
+    /// Längste Kante für das Hintergrundbild der Ordnerauswahl: Fenster-
+    /// größe, auf 1440 gedeckelt, da das Bild ohnehin abgedunkelt
+    /// dargestellt wird.
+    private var welcomeMaxPixelDimension: Int {
+        guard let window = mainWindow() else { return 1024 }
+        let pixelDimension = Int((max(window.frame.width, window.frame.height) * window.backingScaleFactor).rounded())
+        return max(1, min(1440, pixelDimension))
+    }
+
+    /// Dekodiert das zuletzt gezeigte Bild in Fenstergröße für den
+    /// Hintergrund der Ordnerauswahl. Nur bei Bedarf aufgerufen (Fenster
+    /// einblenden / Ordnerauswahl erscheint), damit kein großes
+    /// Anzeigebitmap vorgehalten wird.
+    func loadWelcomeBackdrop() {
+        guard lastImage == nil, let url = lastImageURL else { return }
+        lastImage = ImageCache.image(at: url, maxPixelDimension: welcomeMaxPixelDimension)
     }
 
     /// Das aktuell anzuzeigende Bild.
@@ -373,12 +476,35 @@ final class AppState: ObservableObject {
             window.makeKeyAndOrderFront(nil)
             isWindowVisible = true
         }
+        // Ausgeblendet wurde das Hintergrundbild freigegeben; bei
+        // Rückkehr zur Ordnerauswahl in Fenstergröße nachladen.
+        if folderURL == nil {
+            loadWelcomeBackdrop()
+        }
     }
 
     /// Blendet das Hauptfenster aus, ohne es zu schließen: Der `AppState`
     /// (inkl. Idle-Polling) und das Fenster bleiben erhalten. Im
     /// Hintergrundbetrieb läuft die App ohne Dock-Symbol weiter.
+    ///
+    /// Läuft eine Diashow, wird sie zuerst beendet — wie beim Schließen
+    /// des Fensters. Ohne das würde der 5-Sekunden-Timer im ausgeblendeten
+    /// Fenster weiterlaufen und `goNext()` Bilder dekodieren, die niemand
+    /// sieht; der Cache füllt sich dann bis auf `countLimit`/`totalCostLimit`
+    /// (~100 MB), obwohl nichts angezeigt wird. Kurz warten, bis die
+    /// Vollbild-Übergangsanimation von `exitFullScreen()` abgeschlossen ist.
     func hideMainWindow(_ window: NSWindow? = nil) {
+        if folderURL != nil {
+            stop()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.hideMainWindow(window)
+            }
+            return
+        }
+        // Hintergrundbild freigeben: Die Datei bleibt in `lastImageURL`,
+        // bei der nächsten Einblendung wird es in Fenstergröße neu
+        // dekodiert.
+        lastImage = nil
         (window ?? mainWindow())?.orderOut(nil)
         isWindowVisible = false
         NSApp.setActivationPolicy(.accessory)
@@ -475,26 +601,32 @@ final class AppState: ObservableObject {
     func selectFolder(_ url: URL) {
         selectedFolderURL = url
         selectedFolderHasImages = !Self.imageItems(in: url).isEmpty
+        // In den Voreinstellungen speichern, damit die Auswahl nach einem
+        // Neustart (z. B. als Anmeldeobjekt) wiederhergestellt wird.
+        UserDefaults.standard.set(url.path, forKey: Self.selectedFolderDefaultsKey)
         startIdlePoll()
     }
 
     /// Startet die gespeicherte Auswahl. Leere Ordner werden nicht gestartet
     /// (auch nicht per Button). Das frische Scannen erkennt Bilder, die erst
     /// nach der Auswahl in den Ordner gelegt wurden.
-    func startSelectedFolder() {
+    func startSelectedFolder(automatically: Bool = false) {
         guard let url = selectedFolderURL, folderURL == nil else { return }
         let scanned = Self.imageItems(in: url)
         selectedFolderHasImages = !scanned.isEmpty
         guard !scanned.isEmpty else { return }
-        open(url, items: scanned)
+        open(url, items: scanned, automatically: automatically)
     }
 
     func open(_ url: URL) {
-        open(url, items: Self.imageItems(in: url))
+        open(url, items: Self.imageItems(in: url), automatically: false)
     }
 
-    private func open(_ url: URL, items: [SlideshowItem]) {
+    private func open(_ url: URL, items: [SlideshowItem], automatically: Bool) {
+        startedAutomatically = automatically
         stopIdlePoll()
+        // Hintergrundbild der Ordnerauswahl freigeben, während die Show läuft.
+        lastImage = nil
         folderURL = url
         self.items = items
         startNewPass()
@@ -551,7 +683,7 @@ final class AppState: ObservableObject {
             return
         }
         lastIdleStartAttempt = Date()
-        startSelectedFolder()
+        startSelectedFolder(automatically: true)
     }
 
     /// Sekunden seit der letzten Eingabe, systemweit über alle Apps. Es zählt
@@ -636,7 +768,15 @@ final class AppState: ObservableObject {
 
     // MARK: - Bild-Metadaten
 
-    private static let metadataCache = NSCache<NSString, MetadataBox>()
+    private static let metadataCache: NSCache<NSString, MetadataBox> = {
+        let cache = NSCache<NSString, MetadataBox>()
+        // Begrenzt: Bei sehr großen Ordnern würde ein unbegrenzter Cache
+        // sonst alle je angezeigten Dateien festhalten (klein pro Eintrag,
+        // aber unbeschränkt viele).
+        cache.countLimit = 512
+        cache.totalCostLimit = 1024 * 1024
+        return cache
+    }()
 
     private static func metadata(for url: URL) -> ImageMetadata {
         let key = url.path as NSString
@@ -644,7 +784,7 @@ final class AppState: ObservableObject {
             return cached.value
         }
         let metadata = loadMetadata(for: url)
-        metadataCache.setObject(MetadataBox(metadata), forKey: key)
+        metadataCache.setObject(MetadataBox(metadata), forKey: key, cost: 512)
         return metadata
     }
 
@@ -723,9 +863,13 @@ final class AppState: ObservableObject {
 
     /// Beendet die Diashow, stoppt den Timer und kehrt zur Ordnerauswahl zurück.
     func stop() {
-        // Das zuletzt gezeigte Bild merken, damit es bei der Rückkehr zur
-        // Ordnerauswahl noch angezeigt werden kann.
-        lastImage = currentImage
+        let wasAutomatic = startedAutomatically
+        startedAutomatically = false
+        // Nur die Datei des zuletzt gezeigten Bildes merken, damit es bei
+        // der Rückkehr zur Ordnerauswahl in Fenstergröße nachgeladen
+        // werden kann — das Anzeigebitmap selbst wird nicht vorgehalten.
+        lastImageURL = items.indices.contains(currentIndex) ? items[currentIndex].url : nil
+        lastImage = nil
 
         timer?.invalidate()
         timer = nil
@@ -743,9 +887,22 @@ final class AppState: ObservableObject {
         currentIndex = 0
 
         // Bild-Cache leeren: Er ist statisch und würde sonst bis zum
-        // App-Ende alle jemals gezeigten Bilder behalten. `lastImage`
-        // hält das zuletzt gezeigte Bild selbst, daher ist das sicher.
+        // App-Ende alle jemals gezeigten Bilder behalten. Das
+        // Hintergrundbild der Ordnerauswahl wird aus `lastImageURL`
+        // in Fenstergröße neu dekodiert, daher ist das sicher.
         ImageCache.removeAll()
+
+        if wasAutomatic {
+            // Nach automatischem Idle-Start kein Willkommen-Fenster: Das
+            // Fenster gleich wieder ausblenden (und erneut nach 0,35 s,
+            // falls die Vollbild-Übergangsanimation das erste Ausblenden
+            // vereitelt). `folderURL` ist bereits `nil`, also läuft
+            // `hideMainWindow()` direkt in den Ausblend-Zweig.
+            hideMainWindow()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.hideMainWindow()
+            }
+        }
 
         // Die Auswahl bleibt gespeichert: nach erneuter Inaktivität startet
         // die Show von selbst wieder.
@@ -796,15 +953,17 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Lädt die Bilder in Hintergrund, die direkt auf das aktuelle folgen,
+    /// Lädt das Bild in Hintergrund, das direkt auf das aktuelle folgt,
     /// damit der Übergang nicht reißt.
     ///
     /// Die Reihenfolge steht nach dem Shuffle in `playOrder` fest. Geladen
-    /// werden daher die beiden Bilder, die in dieser Reihenfolge direkt auf das
-    /// aktuelle folgen — nicht die Nachbarschaft im `items`-Array, die von der
-    /// Anzeige Reihenfolge unabhängig ist.
+    /// wird daher das Bild, das in dieser Reihenfolge direkt auf das
+    /// aktuelle folgt — nicht die Nachbarschaft im `items`-Array, die von der
+    /// Anzeige Reihenfolge unabhängig ist. Nur ein Bild vorzuladen reicht
+    /// bei 5 s Intervall und direkter Thumbnail-Dekodierung, und hält das
+    /// Arbeits-Set (aktuelles + unteres Bild + Prefetch) klein.
     private func prefetchAdjacent() {
-        let deltas = [1, 2]
+        let deltas = [1]
         var needed: [URL] = []
         for d in deltas {
             let pos = playPosition + d
@@ -812,6 +971,8 @@ final class AppState: ObservableObject {
             needed.append(items[playOrder[pos]].url)
         }
         guard !needed.isEmpty else { return }
+        // Ausgeblendetes Fenster: nicht vorladen, was niemand sieht.
+        guard visibleMainWindow() != nil else { return }
         // Anzeigegröße vorher auf dem Main-Thread bestimmen; im
         // Hintergrund-Thread wird nur noch dekodiert.
         let maxPixelDimension = displayMaxPixelDimension

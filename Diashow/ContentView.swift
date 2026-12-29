@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreGraphics
 
 struct ContentView: View {
     @EnvironmentObject private var state: AppState
@@ -51,6 +52,9 @@ private struct WelcomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             adoptSquareWindowProportions()
+            // Hintergrundbild in Fenstergröße nachladen (wurde beim
+            // Ausblenden bzw. Beenden der Show freigegeben).
+            state.loadWelcomeBackdrop()
         }
     }
 
@@ -141,9 +145,37 @@ private struct WelcomeView: View {
     }
 
     /// Das App-Icon (aus dem Icon-Asset "Harlekin") als Hintergrundbild.
+    /// Auf 512 Pixel heruntergerechnet: `NSImage(contentsOfFile:)`
+    /// würde sonst alle Icon-Repräsentationen dauerhaft im statischen
+    /// Speicher behalten, obwohl nur die Fenstergröße gebraucht wird.
     private static let appIconImage: NSImage? = {
-        guard let path = Bundle.main.path(forResource: "Harlekin", ofType: "icns") else { return nil }
-        return NSImage(contentsOfFile: path)
+        guard
+            let path = Bundle.main.path(forResource: "Harlekin", ofType: "icns"),
+            let image = NSImage(contentsOfFile: path),
+            let cgImage = image.representations
+                .compactMap({ $0 as? NSBitmapImageRep })
+                .max(by: { $0.pixelsWide * $0.pixelsHigh < $1.pixelsWide * $1.pixelsHigh })?.cgImage
+        else { return nil }
+        let longest = max(cgImage.width, cgImage.height)
+        guard longest > 512 else { return image }
+        let scale = Double(512) / Double(longest)
+        let targetWidth = max(1, Int((Double(cgImage.width) * scale).rounded()))
+        let targetHeight = max(1, Int((Double(cgImage.height) * scale).rounded()))
+        guard
+            let context = CGContext(
+                data: nil,
+                width: targetWidth,
+                height: targetHeight,
+                bitsPerComponent: 8,
+                bytesPerRow: targetWidth * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { return image }
+        context.interpolationQuality = .high
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
+        guard let scaled = context.makeImage() else { return image }
+        return NSImage(cgImage: scaled, size: NSSize(width: CGFloat(targetWidth), height: CGFloat(targetHeight)))
     }()
 
     @ViewBuilder

@@ -144,11 +144,12 @@ private struct WelcomeView: View {
         window.setContentSize(NSSize(width: side, height: side))
     }
 
-    /// Das App-Icon (aus dem Icon-Asset "Harlekin") als Hintergrundbild.
-    /// Auf 512 Pixel heruntergerechnet: `NSImage(contentsOfFile:)`
-    /// würde sonst alle Icon-Repräsentationen dauerhaft im statischen
-    /// Speicher behalten, obwohl nur die Fenstergröße gebraucht wird.
-    private static let appIconImage: NSImage? = {
+    /// Das App-Icon (aus dem Icon-Asset "Harlekin") als Hintergrundbild,
+    /// als rohes `CGImage` wie die Diashow-Bilder. Auf 512 Pixel
+    /// heruntergerechnet, damit nur die Fenstergröße gebraucht wird.
+    /// `NSImage(contentsOfFile:)` wird nur kurzzeitig zum Extrahieren der
+    /// größten Repräsentation benutzt, nicht dauerhaft gehalten.
+    private static let appIconImage: CGImage? = {
         guard
             let path = Bundle.main.path(forResource: "Harlekin", ofType: "icns"),
             let image = NSImage(contentsOfFile: path),
@@ -157,7 +158,7 @@ private struct WelcomeView: View {
                 .max(by: { $0.pixelsWide * $0.pixelsHigh < $1.pixelsWide * $1.pixelsHigh })?.cgImage
         else { return nil }
         let longest = max(cgImage.width, cgImage.height)
-        guard longest > 512 else { return image }
+        guard longest > 512 else { return cgImage }
         let scale = Double(512) / Double(longest)
         let targetWidth = max(1, Int((Double(cgImage.width) * scale).rounded()))
         let targetHeight = max(1, Int((Double(cgImage.height) * scale).rounded()))
@@ -171,11 +172,10 @@ private struct WelcomeView: View {
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             )
-        else { return image }
+        else { return cgImage }
         context.interpolationQuality = .high
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
-        guard let scaled = context.makeImage() else { return image }
-        return NSImage(cgImage: scaled, size: NSSize(width: CGFloat(targetWidth), height: CGFloat(targetHeight)))
+        return context.makeImage() ?? cgImage
     }()
 
     @ViewBuilder
@@ -192,12 +192,8 @@ private struct WelcomeView: View {
     }
 
     /// Füllt ein Bild als Hintergrund und dimmt es, damit der Text lesbar bleibt.
-    private func backgroundImage(_ image: NSImage) -> some View {
-        Image(nsImage: image)
-            .resizable()
-            .interpolation(.high)
-            .antialiased(true)
-            .aspectRatio(contentMode: .fill)
+    private func backgroundImage(_ image: CGImage) -> some View {
+        CGImageView(cgImage: image, contentMode: .fill)
             .overlay(.black.opacity(0.35))
     }
 

@@ -15,6 +15,7 @@
 		A100000000000000000000A5 /* VideoPlaybackDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B5 /* VideoPlaybackDetector.swift */; };
 		A100000000000000000000A6 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B6 /* UpdateChecker.swift */; };
 		A100000000000000000000A7 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B7 /* HelpView.swift */; };
+		A100000000000000000000A8 /* CGImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B8 /* CGImageView.swift */; };
 		A100000000000000000000C1 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000C2 /* Localizable.xcstrings */; };
 /* End PBXBuildFile section */
 
@@ -27,6 +28,7 @@
 		A100000000000000000000B5 /* VideoPlaybackDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlaybackDetector.swift; sourceTree = "<group>"; };
 		A100000000000000000000B6 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		A100000000000000000000B7 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpView.swift; sourceTree = "<group>"; };
+		A100000000000000000000B8 /* CGImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CGImageView.swift; sourceTree = "<group>"; };
 		A100000000000000000000C2 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = textbundle; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A100000000000000000000C0 /* Diashow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Diashow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -61,6 +63,7 @@
 				A100000000000000000000B5 /* VideoPlaybackDetector.swift */,
 				A100000000000000000000B6 /* UpdateChecker.swift */,
 				A100000000000000000000B7 /* HelpView.swift */,
+				A100000000000000000000B8 /* CGImageView.swift */,
 				A100000000000000000000C2 /* Localizable.xcstrings */,
 			);
 			path = Diashow;
@@ -152,6 +155,7 @@
 				A100000000000000000000A5 /* VideoPlaybackDetector.swift in Sources */,
 				A100000000000000000000A6 /* UpdateChecker.swift in Sources */,
 				A100000000000000000000A7 /* HelpView.swift in Sources */,
+				A100000000000000000000A8 /* CGImageView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

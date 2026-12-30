@@ -68,20 +68,12 @@ struct PlayerView: View {
             // dadurch ergibt sich beim Überblenden eine konstante Helligkeit
             // ((1-t)·alt + t·neu) statt eines dunklen Knicks in der Mitte.
             if let outgoing = state.outgoingImage {
-                Image(nsImage: outgoing)
-                    .resizable()
-                    .interpolation(.high)
-                    .antialiased(true)
-                    .aspectRatio(contentMode: .fit)
+                CGImageView(cgImage: outgoing, contentMode: .fit)
             }
 
             // Obere Ebene: das neue Bild, blendet von 0 auf 1 ein.
             if let image = state.currentImage {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .antialiased(true)
-                    .aspectRatio(contentMode: .fit)
+                CGImageView(cgImage: image, contentMode: .fit)
                     .id(state.currentIndex)
                     .transition(.opacity)
             } else {

@@ -44,18 +44,40 @@ private final class MetadataBox: NSObject {
 /// (~26 MB) ab, `countLimit` 4 verhindert, dass bei kleinen Bildern
 /// mehr Einträge gehalten werden, als jemals gleichzeitig gebraucht
 /// werden.
+///
+/// Es werden rohe `CGImage`s gehalten, nicht `NSImage`: Eine
+/// `NSImage(cgImage:)`-Hülle erzeugt eine private Repräsentations-Klasse,
+/// deren Raster nach Freigabe dauerhaft resident bleibt (gemessen: jede
+/// gezeigte Datei addiert ~17 MB Footprint, auch nach
+/// `removeAllObjects()` und Deallokation). Rohe `CGImage`s hingegen
+/// geben ihre Seiten bei Freigabe zurück. Die Anzeige erfolgt daher
+/// über eine `NSView`, die das `CGImage` direkt zeichnet.
 enum ImageCache {
     private static let totalCostLimit = 128 * 1024 * 1024
     private static let countLimit = 4
 
-    private static let cache: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
+    private static let cache: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
         cache.totalCostLimit = totalCostLimit
         cache.countLimit = countLimit
         return cache
     }()
 
-    static func image(at url: URL, maxPixelDimension: Int) -> NSImage? {
+    /// Zählt bei jedem `removeAll()` hoch. Hintergrund-Dekodierungen
+    /// (Prefetch) merken sich die Generation, in der sie gestartet wurden,
+    /// und dürfen ihr Ergebnis nur dann einlagern, wenn der Cache seitdem
+    /// nicht geleert wurde — sonst füllt ein zwischenzeitlich beendeter
+    /// oder ausgeblendeter Zustand den frisch geleerten Cache wieder.
+    private static let generationLock = NSLock()
+    private static var _generation = 0
+
+    static var generation: Int {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        return _generation
+    }
+
+    static func image(at url: URL, maxPixelDimension: Int, expectedGeneration: Int? = nil) -> CGImage? {
         let maxPixelDimension = max(1, maxPixelDimension)
         // Die Anzeigegröße im Schlüssel mitführen, damit ein
         // Auflösungswechsel keine Thumbnails der alten Größe liefert.
@@ -66,23 +88,32 @@ enum ImageCache {
         guard let loaded = load(at: url, maxPixelDimension: maxPixelDimension) else {
             return nil
         }
+        // Dekodierung war in der Zwischenzeit durch `removeAll()` (z. B.
+        // `stop()` / `hideMainWindow()`) überholt: nicht einlagern.
+        if let expectedGeneration, expectedGeneration != Self.generation {
+            return nil
+        }
         cache.setObject(loaded.image, forKey: key, cost: loaded.cost)
         return loaded.image
     }
 
-    /// Leert den Cache, z. B. beim Beenden der Diashow oder bei Speicher
+    /// Leert den Cache, z. B. beim Beenden der Diashow, beim Ausblenden
+    /// des Fensters (keine Diashow, Idle-Wartezustand) oder bei Speicher
     /// Druck. Stärkere Referenzen an einzelnen Bildern (z. B.
     /// `outgoingImage`) bleiben unberührt; die starken Bitmap-Referenzen
     /// in `AppState` werden separat freigegeben.
     static func removeAll() {
         cache.removeAllObjects()
+        generationLock.lock()
+        _generation += 1
+        generationLock.unlock()
     }
 
     /// Lädt das Bild auf höchstens `maxPixelDimension` Pixel längste Kante
     /// und gibt es samt Speicherkosten (Byte) zurück. Die eigentliche
     /// Dekodierung erfolgt direkt in Zielgröße, nicht erst in voller
     /// Auflösung und dann verkleinert.
-    private static func load(at url: URL, maxPixelDimension: Int) -> (image: NSImage, cost: Int)? {
+    private static func load(at url: URL, maxPixelDimension: Int) -> (image: CGImage, cost: Int)? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             return nil
         }
@@ -91,11 +122,7 @@ enum ImageCache {
             kCGImageSourceThumbnailMaxPixelSize: maxPixelDimension,
         ]
         if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-            let image = NSImage(
-                cgImage: cgImage,
-                size: NSSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
-            )
-            return (image, cgImage.width * cgImage.height * 4)
+            return (cgImage, cgImage.width * cgImage.height * 4)
         }
         // Kein Thumbnail verfügbar (z. B. GIF) — nur den ersten Frame
         // laden und herunterrechnen.
@@ -108,7 +135,7 @@ enum ImageCache {
     /// die volle Auflösung (und bei GIFs alle Frames), wodurch der
     /// Speicher-Spitzenbelegung und die Kostenberechnung aus der größten
     /// Repräsentation das Cache-Limit umgehen würden.
-    private static func loadFirstFrame(at url: URL, maxPixelDimension: Int) -> (image: NSImage, cost: Int)? {
+    private static func loadFirstFrame(at url: URL, maxPixelDimension: Int) -> (image: CGImage, cost: Int)? {
         guard
             let source = CGImageSourceCreateWithURL(url as CFURL, nil),
             let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
@@ -116,11 +143,10 @@ enum ImageCache {
         return downscaled(cgImage, maxPixelDimension: maxPixelDimension)
     }
 
-    private static func downscaled(_ cgImage: CGImage, maxPixelDimension: Int) -> (image: NSImage, cost: Int)? {
+    private static func downscaled(_ cgImage: CGImage, maxPixelDimension: Int) -> (image: CGImage, cost: Int)? {
         let longest = max(cgImage.width, cgImage.height)
         guard longest > maxPixelDimension else {
-            return (NSImage(cgImage: cgImage, size: NSSize(width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))),
-                    cgImage.width * cgImage.height * 4)
+            return (cgImage, cgImage.width * cgImage.height * 4)
         }
         let scale = Double(maxPixelDimension) / Double(longest)
         let targetWidth = max(1, Int((Double(cgImage.width) * scale).rounded()))
@@ -137,10 +163,7 @@ enum ImageCache {
         context.interpolationQuality = .high
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
         guard let scaled = context.makeImage() else { return nil }
-        return (
-            NSImage(cgImage: scaled, size: NSSize(width: CGFloat(targetWidth), height: CGFloat(targetHeight))),
-            scaled.width * scaled.height * 4
-        )
+        return (scaled, scaled.width * scaled.height * 4)
     }
 }
 
@@ -287,7 +310,7 @@ final class AppState: ObservableObject {
     /// bei abweichendem Seitenverhältnis nicht dauerhaft in den Freiräumen
     /// des neuen Bildes durchscheint — so gibt es auch keine separate
     /// Ausblend-Animation, bei der die Helligkeit einbrechen könnte.
-    @Published private(set) var outgoingImage: NSImage?
+    @Published private(set) var outgoingImage: CGImage?
 
     /// Das zuletzt gezeigte Bild, in Fenstergröße dekodiert, damit bei der
     /// Rückkehr zur Ordnerauswahl das letzte Bild im Fenster angezeigt
@@ -297,12 +320,19 @@ final class AppState: ObservableObject {
     /// dauerhaft steckt. `NSCache`-Purging bei Speicher Druck greift
     /// hier nicht, daher wird die starke Referenz beim Ausblenden und
     /// bei Speicher Druck explizit freigegeben.
-    @Published private(set) var lastImage: NSImage?
+    @Published private(set) var lastImage: CGImage?
 
     /// Datei des zuletzt gezeigten Bildes; bleibt erhalten, damit das
     /// Hintergrundbild der Ordnerauswahl in Fenstergröße nachgeladen
     /// werden kann, ohne das große Anzeigebitmap zu behalten.
     private var lastImageURL: URL?
+
+    /// `true` zwischen dem ersten `hideMainWindow()`-Aufruf bei laufender
+    /// Show und dem verzögerten zweiten Aufruf, der das Fenster wirklich
+    /// ausblendet. In diesem Intervall darf das Willkommens-Hintergrundbild
+    /// nicht nachgeladen werden: Es würde nur dekodiert, um 0,35 s später
+    /// wieder freigegeben zu werden.
+    private var hideInFlight = false
 
     /// Speicher-Druck-Quelle: gibt starke Bitmap-Referenzen frei, die
     /// `NSCache` nicht selbst räumen kann.
@@ -382,12 +412,12 @@ final class AppState: ObservableObject {
     /// einblenden / Ordnerauswahl erscheint), damit kein großes
     /// Anzeigebitmap vorgehalten wird.
     func loadWelcomeBackdrop() {
-        guard lastImage == nil, let url = lastImageURL else { return }
+        guard !hideInFlight, lastImage == nil, let url = lastImageURL else { return }
         lastImage = ImageCache.image(at: url, maxPixelDimension: welcomeMaxPixelDimension)
     }
 
     /// Das aktuell anzuzeigende Bild.
-    var currentImage: NSImage? {
+    var currentImage: CGImage? {
         guard items.indices.contains(currentIndex) else { return nil }
         return ImageCache.image(at: items[currentIndex].url, maxPixelDimension: displayMaxPixelDimension)
     }
@@ -469,6 +499,7 @@ final class AppState: ObservableObject {
     /// Idle-Auto-Start. Erhält das Fensterobjekt, das durch Ausblenden
     /// (`orderOut`) erhalten bleibt.
     func showMainWindow() {
+        hideInFlight = false
         attachMainWindowDelegateIfNeeded()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -495,6 +526,7 @@ final class AppState: ObservableObject {
     /// Vollbild-Übergangsanimation von `exitFullScreen()` abgeschlossen ist.
     func hideMainWindow(_ window: NSWindow? = nil) {
         if folderURL != nil {
+            hideInFlight = true
             stop()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 self?.hideMainWindow(window)
@@ -503,8 +535,15 @@ final class AppState: ObservableObject {
         }
         // Hintergrundbild freigeben: Die Datei bleibt in `lastImageURL`,
         // bei der nächsten Einblendung wird es in Fenstergröße neu
-        // dekodiert.
+        // dekodiert. Auch den `ImageCache` leeren: Ohne Diashow und
+        // ausgeblendetes Fenster wird nichts angezeigt, die dekodierten
+        // Bilder (Willkommens-Hintergrund) wären sonst bis zum
+        // App-Ende im statischen Cache vorgehalten, obwohl sie bei der
+        // nächsten Einblendung ohnehin neu dekodiert werden.
+        hideInFlight = false
         lastImage = nil
+        ImageCache.removeAll()
+        Self.metadataCache.removeAllObjects()
         (window ?? mainWindow())?.orderOut(nil)
         isWindowVisible = false
         NSApp.setActivationPolicy(.accessory)
@@ -566,6 +605,7 @@ final class AppState: ObservableObject {
     /// Gibt immer `false` zurück (Fenster wird nicht geschlossen).
     func handleMainWindowCloseRequest(window: NSWindow) -> Bool {
         if folderURL != nil {
+            hideInFlight = true
             stop()
             // `exitFullScreen()` läuft asynchron; kurz warten, bis die
             // Vollbild-Übergangsanimation abgeschlossen ist.
@@ -885,6 +925,12 @@ final class AppState: ObservableObject {
         folderURL = nil
         items = []
         currentIndex = 0
+        // `playOrder`/`playPosition` ebenfalls zurücksetzen: Ein bereits
+        // gestarteter Timer-Task kann nach dem Invalidieren noch einmal
+        // `goNext()` aufrufen und würde sonst auf die leere `items`-Liste
+        // indizieren.
+        playOrder = []
+        playPosition = 0
 
         // Bild-Cache leeren: Er ist statisch und würde sonst bis zum
         // App-Ende alle jemals gezeigten Bilder behalten. Das
@@ -912,7 +958,9 @@ final class AppState: ObservableObject {
     /// Wechselt entlang der aktuellen (zufälligen) Reihenfolge zum nächsten
     /// Bild. Wird das Ende des Laufs erreicht, wird neu gemischt.
     func goNext() {
-        guard !playOrder.isEmpty else { return }
+        // Auch nach `stop()`: Ein Timer-Task, der vor dem Beenden gestartet
+        // wurde, darf keine leere Show weiterführen.
+        guard folderURL != nil, !playOrder.isEmpty else { return }
         // Das alte Bild als untere Ebene stehen lassen, damit beide Bilder
         // während der Überblendung gleichzeitig sichtbar sind.
         let outgoing = currentImage
@@ -944,7 +992,7 @@ final class AppState: ObservableObject {
     /// Läuft in der Zwischenzeit ein weiterer Wechsel, gehört das untere
     /// Bild bereits dem neueren Übergang — dann darf die ältere Aufgabe
     /// es nicht entfernen.
-    private func scheduleOutgoingClear(for image: NSImage) {
+    private func scheduleOutgoingClear(for image: CGImage) {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64((Self.transitionDuration + 0.05) * 1_000_000_000))
             if let current = self.outgoingImage, current === image {
@@ -967,7 +1015,7 @@ final class AppState: ObservableObject {
         var needed: [URL] = []
         for d in deltas {
             let pos = playPosition + d
-            guard playOrder.indices.contains(pos) else { continue }
+            guard playOrder.indices.contains(pos), items.indices.contains(playOrder[pos]) else { continue }
             needed.append(items[playOrder[pos]].url)
         }
         guard !needed.isEmpty else { return }
@@ -976,9 +1024,14 @@ final class AppState: ObservableObject {
         // Anzeigegröße vorher auf dem Main-Thread bestimmen; im
         // Hintergrund-Thread wird nur noch dekodiert.
         let maxPixelDimension = displayMaxPixelDimension
+        // Generation zum Startzeitpunkt merken: Wird die Show während der
+        // Dekodierung beendet oder das Fenster ausgeblendet, verwirft
+        // `ImageCache` das Ergebnis statt den geleerten Cache zu füllen.
+        let expectedGeneration = ImageCache.generation
         DispatchQueue.global(qos: .userInitiated).async {
+            guard expectedGeneration == ImageCache.generation else { return }
             for url in needed {
-                _ = ImageCache.image(at: url, maxPixelDimension: maxPixelDimension)
+                _ = ImageCache.image(at: url, maxPixelDimension: maxPixelDimension, expectedGeneration: expectedGeneration)
             }
         }
     }

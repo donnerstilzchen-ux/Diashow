@@ -3,6 +3,9 @@
 A small macOS slideshow app: pick a folder, and it shows the images in
 shuffled order — without repeats within a pass — in full screen.
 
+Most random shows ignore what's already been shown. Once you've seen as
+many images as there are in the folder, about 37% will be duplicates.
+
 ## Features
 
 - Picking a folder only stores the selection: the show starts automatically

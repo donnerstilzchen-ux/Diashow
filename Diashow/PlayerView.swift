@@ -56,7 +56,7 @@ private struct KeyCatcher: NSViewRepresentable {
 }
 
 struct PlayerView: View {
-    @EnvironmentObject private var state: AppState
+    @Environment(AppState.self) private var state
 
     var body: some View {
         ZStack {

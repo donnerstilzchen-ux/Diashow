@@ -1,10 +1,11 @@
 import SwiftUI
 import AppKit
+import Observation
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     /// Beim Schließen des Fensters soll die App im Hintergrund weiterlaufen
@@ -18,12 +19,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct DiashowApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var state = AppState.shared
+    @State private var state = AppState.shared
 
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .environmentObject(state)
+                .environment(state)
         }
         .defaultSize(width: 720, height: 720)
         .commands {
@@ -55,7 +56,7 @@ struct DiashowApp: App {
 /// Symbol in der Menüleiste: Bilderstapel, wenn keine Show läuft, sonst
 /// Play/Pause je nach Auto-Advance.
 private struct MenuBarLabel: View {
-    @ObservedObject var state: AppState
+    let state: AppState
 
     var body: some View {
         Image(systemName: state.menuBarIconName)
@@ -64,7 +65,7 @@ private struct MenuBarLabel: View {
 
 /// Menü der Menüleisten-Schaltfläche: Status, Steuerung und Fenster.
 private struct MenuBarContent: View {
-    @ObservedObject var state: AppState
+    let state: AppState
 
     var body: some View {
         Text(state.statusText)

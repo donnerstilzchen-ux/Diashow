@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import CoreGraphics
+import Observation
 
 /// Ein einzelnes Bild in der Diashow.
 struct SlideshowItem: Identifiable {
@@ -56,7 +57,9 @@ enum ImageCache {
     private static let totalCostLimit = 128 * 1024 * 1024
     private static let countLimit = 4
 
-    private static let cache: NSCache<NSString, CGImage> = {
+    // NSCache ist threadsicher, conformt aber nicht zu Sendable;
+    // nonisolated(unsafe) dokumentiert, dass der Zugriff sichergestellt ist.
+    private static nonisolated(unsafe) let cache: NSCache<NSString, CGImage> = {
         let cache = NSCache<NSString, CGImage>()
         cache.totalCostLimit = totalCostLimit
         cache.countLimit = countLimit
@@ -69,7 +72,7 @@ enum ImageCache {
     /// nicht geleert wurde — sonst füllt ein zwischenzeitlich beendeter
     /// oder ausgeblendeter Zustand den frisch geleerten Cache wieder.
     private static let generationLock = NSLock()
-    private static var _generation = 0
+    private static nonisolated(unsafe) var _generation = 0
 
     static var generation: Int {
         generationLock.lock()
@@ -168,7 +171,8 @@ enum ImageCache {
 }
 
 @MainActor
-final class AppState: ObservableObject {
+@Observable
+final class AppState {
     /// Die einzige Instanz: Wird von `WindowGroup` und `MenuBarExtra` geteilt,
     /// damit die globalen Event-Monitore nur einmal registriert werden.
     static let shared = AppState()
@@ -282,27 +286,27 @@ final class AppState: ObservableObject {
         return true
     }
 
-    @Published private(set) var folderURL: URL?
+    private(set) var folderURL: URL?
     /// Zuletzt gewählte Ordnerauswahl. Bleibt nach `stop()` erhalten, damit
     /// die Show nach Inaktivität erneut starten kann. Wird zusätzlich in
     /// den Voreinstellungen gespeichert, damit sie auch nach einem
     /// Neustart — z. B. als Anmeldeobjekt — für den Idle-Auto-Start
     /// verfügbar ist.
-    @Published private(set) var selectedFolderURL: URL?
+    private(set) var selectedFolderURL: URL?
 
     /// Voreinstellungs-Schlüssel für die gespeicherte Ordnerauswahl.
     private static let selectedFolderDefaultsKey = "selectedFolderURL"
     /// Ob der gewählte Ordner (bei Auswahl bzw. beim Startversuch) Bilder enthält.
-    @Published private(set) var selectedFolderHasImages: Bool = false
-    @Published private(set) var items: [SlideshowItem] = []
-    @Published private(set) var currentIndex: Int = 0
-    @Published private(set) var isAutoAdvancing = true
+    private(set) var selectedFolderHasImages: Bool = false
+    private(set) var items: [SlideshowItem] = []
+    private(set) var currentIndex: Int = 0
+    private(set) var isAutoAdvancing = true
     /// Ob das Hauptfenster sichtbar ist (für die Menüleisten-Steuerung).
-    @Published private(set) var isWindowVisible: Bool = false
+    private(set) var isWindowVisible: Bool = false
     /// Ob das Hauptfenster im Vollbildmodus ist (für die Menüleisten-Steuerung).
-    @Published private(set) var isFullScreen: Bool = false
+    private(set) var isFullScreen: Bool = false
     /// Ob gerade eine manuelle Update-Prüfung läuft (Hilfemenü-Eintrag deaktivieren).
-    @Published private(set) var isCheckingForUpdates = false
+    private(set) var isCheckingForUpdates = false
 
     /// Das vorherige Bild. Es bleibt deckend als untere Ebene stehen, während
     /// das neue Bild darüber einblendet (echte Überblendung statt Ausblenden
@@ -310,7 +314,7 @@ final class AppState: ObservableObject {
     /// bei abweichendem Seitenverhältnis nicht dauerhaft in den Freiräumen
     /// des neuen Bildes durchscheint — so gibt es auch keine separate
     /// Ausblend-Animation, bei der die Helligkeit einbrechen könnte.
-    @Published private(set) var outgoingImage: CGImage?
+    private(set) var outgoingImage: CGImage?
 
     /// Das zuletzt gezeigte Bild, in Fenstergröße dekodiert, damit bei der
     /// Rückkehr zur Ordnerauswahl das letzte Bild im Fenster angezeigt
@@ -320,7 +324,7 @@ final class AppState: ObservableObject {
     /// dauerhaft steckt. `NSCache`-Purging bei Speicher Druck greift
     /// hier nicht, daher wird die starke Referenz beim Ausblenden und
     /// bei Speicher Druck explizit freigegeben.
-    @Published private(set) var lastImage: CGImage?
+    private(set) var lastImage: CGImage?
 
     /// Datei des zuletzt gezeigten Bildes; bleibt erhalten, damit das
     /// Hintergrundbild der Ordnerauswahl in Fenstergröße nachgeladen
@@ -502,7 +506,7 @@ final class AppState: ObservableObject {
         hideInFlight = false
         attachMainWindowDelegateIfNeeded()
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         if let window = mainWindow() {
             window.makeKeyAndOrderFront(nil)
             isWindowVisible = true
@@ -622,7 +626,7 @@ final class AppState: ObservableObject {
 
     func chooseFolder() {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -808,7 +812,7 @@ final class AppState: ObservableObject {
 
     // MARK: - Bild-Metadaten
 
-    private static let metadataCache: NSCache<NSString, MetadataBox> = {
+    private static nonisolated(unsafe) let metadataCache: NSCache<NSString, MetadataBox> = {
         let cache = NSCache<NSString, MetadataBox>()
         // Begrenzt: Bei sehr großen Ordnern würde ein unbegrenzter Cache
         // sonst alle je angezeigten Dateien festhalten (klein pro Eintrag,
@@ -1028,9 +1032,10 @@ final class AppState: ObservableObject {
         // Dekodierung beendet oder das Fenster ausgeblendet, verwirft
         // `ImageCache` das Ergebnis statt den geleerten Cache zu füllen.
         let expectedGeneration = ImageCache.generation
+        let urlsToPrefetch = needed
         DispatchQueue.global(qos: .userInitiated).async {
             guard expectedGeneration == ImageCache.generation else { return }
-            for url in needed {
+            for url in urlsToPrefetch {
                 _ = ImageCache.image(at: url, maxPixelDimension: maxPixelDimension, expectedGeneration: expectedGeneration)
             }
         }
@@ -1111,7 +1116,7 @@ final class AppState: ObservableObject {
             defer { isCheckingForUpdates = false }
             switch await UpdateChecker.checkForUpdate() {
             case .upToDate(let current, let latest):
-                presentUpdateAlert(
+                _ = presentUpdateAlert(
                     messageText: String(localized: "update.upToDate.title"),
                     informativeText: String(format: NSLocalizedString("update.upToDate.info", comment: ""), latest, current),
                     buttons: ["OK"]
@@ -1127,7 +1132,7 @@ final class AppState: ObservableObject {
                 }
             case .failed(let error):
                 print("Update-Prüfung fehlgeschlagen: \(error)")
-                presentUpdateAlert(
+                _ = presentUpdateAlert(
                     messageText: String(localized: "update.failed.title"),
                     informativeText: String(localized: "update.failed.info"),
                     buttons: ["OK"]

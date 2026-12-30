@@ -29,8 +29,8 @@
 		A100000000000000000000B6 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		A100000000000000000000B7 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpView.swift; sourceTree = "<group>"; };
 		A100000000000000000000B8 /* CGImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CGImageView.swift; sourceTree = "<group>"; };
-		A100000000000000000000C2 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = textbundle; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A100000000000000000000C0 /* Diashow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Diashow.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A100000000000000000000C2 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = textbundle; path = Localizable.xcstrings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -280,7 +280,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.donnerstilzchen.Diashow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
@@ -304,7 +304,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.donnerstilzchen.Diashow;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};

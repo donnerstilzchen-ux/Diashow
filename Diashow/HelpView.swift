@@ -64,6 +64,7 @@ struct HelpView: View {
 ///
 /// Als `NSPanel` angelegt, damit `AppState` es nicht mit dem Hauptfenster
 /// verwechselt (das nur normale, nicht-Panels erkennt).
+@MainActor
 final class HelpWindowController {
     static let shared = HelpWindowController()
 
@@ -73,7 +74,7 @@ final class HelpWindowController {
 
     func showHelp() {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
 
         if let panel {
             panel.makeKeyAndOrderFront(nil)

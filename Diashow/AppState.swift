@@ -198,12 +198,23 @@ final class AppState {
             return consumed ? nil : event
         }
         // Mausbewegungen beobachten, um den Zeiger bei Inaktivität wieder
-        // auszublenden.
+        // auszublenden. Bei einer per Idle-Timer gestarteten Show beendet
+        // jede Mausbewegung die Show (siehe `noteMouseActivity()`).
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]) { event in
             MainActor.assumeIsolated {
                 Self.allInstances.forEach { $0.noteMouseActivity() }
             }
             return event
+        }
+        // Mausklicks beobachten, damit ein Klick eine per Idle-Timer
+        // gestartete Show beendet statt nur zum nächsten Bild zu wechseln
+        // (siehe `handleMouseClick()`). Lokaler Monitor wie bei der
+        // Tastatur, damit keine Accessibility-Berechtigung nötig ist.
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
+            let consumed = MainActor.assumeIsolated {
+                Self.allInstances.contains { $0.handleMouseClick() }
+            }
+            return consumed ? nil : event
         }
         // Bildschirm geht aus (Inaktivität, Deckel zu, System-Sleep): eine
         // laufende Vollbild-Show pausieren, damit sie nach dem Aufwachen
@@ -270,10 +281,17 @@ final class AppState {
     ///
     /// Tastatursteuerung: Die Leertaste hält die Diashow an oder setzt sie
     /// fort. Die ESC-Taste kehrt zur Ordnerauswahl zurück. Jede andere Taste
-    /// stoppt die Diashow ebenfalls.
+    /// stoppt die Diashow ebenfalls. Bei einer per Idle-Timer gestarteten
+    /// Show beendet dagegen *jede* Taste (auch die Leertaste) die Show;
+    /// `stop()` blendet das Fenster dann wieder aus statt die
+    /// Ordnerauswahl zu zeigen.
     func handleKeyEvent(_ event: NSEvent) -> Bool {
         // Ohne geöffneten Ordner (Willkommensbild) wird keine Taste verbraucht.
         guard isHandlingKeys else { return false }
+        if startedAutomatically {
+            stop()
+            return true
+        }
         if event.keyCode == 53 { // ESC: zurück zur Ordnerauswahl
             stop()
             return true
@@ -282,6 +300,17 @@ final class AppState {
             toggleAutoAdvance()
             return true
         }
+        stop()
+        return true
+    }
+
+    /// Verarbeitet einen Mausklick. Gibt true zurück, wenn der Klick vom
+    /// Programm verbraucht wurde. Nur bei einer per Idle-Timer gestarteten
+    /// Show: Jeder Klick beendet die Show — statt wie bei einer manuellen
+    /// Show per `onTapGesture` in `PlayerView` nur zum nächsten Bild zu
+    /// wechseln. `stop()` blendet das Fenster dann wieder aus.
+    func handleMouseClick() -> Bool {
+        guard startedAutomatically, folderURL != nil else { return false }
         stop()
         return true
     }
@@ -348,10 +377,30 @@ final class AppState {
     /// nicht bei jedem Poll-Tick neu gescannt wird.
     private var lastIdleStartAttempt: Date?
     private var mouseMonitor: Any?
+    private var clickMonitor: Any?
     private var screenOffObservers: [NSObjectProtocol] = []
     private var hideCursorTask: Task<Void, Never>?
     private var cursorHidden = false
     private var mainWindowDelegate: MainWindowDelegate?
+
+    /// Anzahl abgelehnter Vollbild-Eintrittsversuche (`windowDidFailToEnterFullScreen`)
+    /// für die laufende Show. Verhindert, dass ein systematisch abgelehnter
+    /// Eintritt (z. B. unter Stage Manager) endlos wiederholt wird.
+    private var fullScreenEntryFailureCount = 0
+
+    /// Nach dem Ende einer per Idle-Timer gestarteten Show soll das
+    /// Fenster ausgeblendet werden - aber erst, wenn die
+    /// Vollbild-Übergangsanimation abgeschlossen ist. Ein orderOut
+    /// während der Animation wird vom System ignoriert und das Fenster
+    /// erscheint dann nach der Animation als Willkommensbild.
+    private var hideAfterFullScreenExit = false
+
+    /// Nach einem automatischen Idle-Stop soll das Fenster auch dann
+    /// noch ausgeblendet werden, wenn `windowDidExitFullScreen` erst
+    /// nach dem ersten erfolgreichen `orderOut` eintrifft: Die
+    /// Austrittsanimation nimmt das Ausblenden zurück und das Fenster
+    /// steht bei der Benachrichtigung wieder sichtbar da.
+    private var suppressWelcomeAfterAutomaticStop = false
 
     /// Wartezeit ohne Mausbewegung, nach der der Mauszeiger verschwindet.
     private static let cursorIdleInterval: TimeInterval = 3
@@ -485,10 +534,14 @@ final class AppState {
     /// `NSApp.windows` vorne und hat Level `NSStatusWindowLevel` sowie
     /// keine Titelleiste; der `NSOpenPanel` ist ein `NSPanel`. Nur ein
     /// Fenster mit normalem Level und Titelleiste ist das Hauptfenster.
+    /// Im Vollbild kann `.titled` aus der `styleMask` entfallen (die
+    /// Titelleiste wird nicht mehr gezeichnet) - daher zaehlt auch ein
+    /// Vollbild-Fenster als Hauptfenster, sonst finden `exitFullScreen()`
+    /// und das Ausblenden nach automatischem Stop das Fenster nicht mehr.
     private static func isMainWindow(_ window: NSWindow) -> Bool {
         window.level == NSWindow.Level.normal
             && !(window is NSPanel)
-            && window.styleMask.contains(.titled)
+            && (window.styleMask.contains(.titled) || window.styleMask.contains(.fullScreen))
     }
 
     private func mainWindow() -> NSWindow? {
@@ -504,6 +557,8 @@ final class AppState {
     /// (`orderOut`) erhalten bleibt.
     func showMainWindow() {
         hideInFlight = false
+        hideAfterFullScreenExit = false
+        suppressWelcomeAfterAutomaticStop = false
         attachMainWindowDelegateIfNeeded()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
@@ -563,6 +618,24 @@ final class AppState {
     /// Wird gerufen, wenn das Hauptfenster den Vollbildmodus betritt.
     func handleFullScreenEnter() {
         isFullScreen = true
+        fullScreenEntryFailureCount = 0
+    }
+
+    /// Wird gerufen, wenn `toggleFullScreen` abgelehnt wurde. Das passiert,
+    /// wenn das System gerade eine andere Animation/Geste abarbeitet —
+    /// unter Stage Manager z. B. das Einrasten des Fensters in der
+    /// Bühne. Ohne erneuten Versuch bliebe die Show dann als Kachel in
+    /// der Stage-Manager-Ansicht stehen statt randlos. Daher wird der
+    /// Eintritt nach kurzer Pause erneut versucht, begrenzt auf 3 Runden;
+    /// `enterFullScreen()` prüft nochmals, ob die Show läuft und das
+    /// Fenster noch nicht im Vollbild ist.
+    func handleFullScreenEntryFailed() {
+        guard folderURL != nil else { return }
+        guard fullScreenEntryFailureCount < 3 else { return }
+        fullScreenEntryFailureCount += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            self?.enterFullScreen()
+        }
     }
 
     /// Wird gerufen, wenn das Hauptfenster den Vollbildmodus verlässt.
@@ -574,6 +647,19 @@ final class AppState {
     /// greift dieser Zweig dort nicht ein.
     func handleFullScreenExit() {
         isFullScreen = false
+        if suppressWelcomeAfterAutomaticStop, folderURL == nil {
+            // Der stop() einer automatisch gestarteten Show hat den
+            // Austritt bereits veranlasst. Ein früheres orderOut
+            // während der Animation wurde vom System zurückgenommen:
+            // Bei dieser Benachrichtigung steht das Fenster wieder
+            // sichtbar da (im Debug-Log belegt). Deshalb erneut
+            // ausblenden und verifizieren - auch wenn die
+            // Poll-Schleife schon als fertig gemeldet hat.
+            suppressWelcomeAfterAutomaticStop = false
+            hideAfterFullScreenExit = true
+            hideAfterFullScreenExit(attempt: 0)
+            return
+        }
         if folderURL != nil {
             stop()
         }
@@ -592,9 +678,24 @@ final class AppState {
         pause()
     }
 
+    /// Markiert das Hauptfenster als primäres Fenster für Vollbild und
+    /// Stage Manager. Ohne diese Angabe bleibt das Fenster unter Stage
+    /// Manager in der Bühne (als Kachel am Bildrand) hängen, wenn der
+    /// Vollbild-Eintritt zur ungünstigen Zeit versucht wird; als
+    /// `.primary`/`fullScreenPrimary` wird es auf einen eigenen
+    /// Vollbild-Space gezogen. Vorhandene, unverträgliche Rollen werden
+    /// entfernt, neutrale Verhaltensweisen (z. B. `.managed`) bleiben.
+    private func configureMainWindow(_ window: NSWindow) {
+        var behavior = window.collectionBehavior
+        behavior.remove([.auxiliary, .canJoinAllApplications, .fullScreenAuxiliary, .fullScreenNone])
+        behavior.insert([.primary, .fullScreenPrimary])
+        window.collectionBehavior = behavior
+    }
+
     /// Setzt den Window-Delegate, der Schließen in Ausblenden umwandelt.
     func attachMainWindowDelegateIfNeeded() {
         guard let window = mainWindow() else { return }
+        configureMainWindow(window)
         if let delegate = mainWindowDelegate, window.delegate === delegate { return }
         let delegate = MainWindowDelegate()
         delegate.state = self
@@ -668,6 +769,7 @@ final class AppState {
 
     private func open(_ url: URL, items: [SlideshowItem], automatically: Bool) {
         startedAutomatically = automatically
+        fullScreenEntryFailureCount = 0
         stopIdlePoll()
         // Hintergrundbild der Ordnerauswahl freigeben, während die Show läuft.
         lastImage = nil
@@ -754,22 +856,36 @@ final class AppState {
     /// Fenster vorher ausgeblendet und die App im Hintergrundmodus
     /// (`.accessory`): `makeKeyAndOrderFront` und die Aktivierung laufen
     /// asynchron, sodass ein einmaliger Versuch zu früh scheitern und still
-    /// abbrechen kann. Daher wird so lange wiederholt, bis das Fenster
-    /// sichtbar und Key-Fenster ist — höchstens ca. 2 s, und nur solange
-    /// die Show noch läuft.
+    /// abbrechen kann. Unter Stage Manager dauert das Einrasten des
+    /// Fensters in der Bühne zusätzlich, und ein zu früher
+    /// `toggleFullScreen`-Aufruf wird vom System mit
+    /// `windowDidFailToEnterFullScreen` abgelehnt (siehe
+    /// `handleFullScreenEntryFailed()`). Daher wird so lange wiederholt,
+    /// bis das Fenster sichtbar und Key-Fenster ist — höchstens ca. 5 s,
+    /// und nur solange die Show noch läuft. Blieb das Fenster sichtbar,
+    /// aber nie Key-Fenster, wird als letzter Versuch trotzdem einmal
+    /// auf das sichtbare Fenster umgeschaltet.
     private func enterFullScreen(attempt: Int = 0) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.folderURL != nil else { return }
             guard let window = self.mainWindow(),
                   !window.styleMask.contains(.fullScreen) else { return }
+            self.configureMainWindow(window)
             if window.isVisible && window.isKeyWindow {
                 window.toggleFullScreen(nil)
                 return
             }
+            if attempt >= 50 {
+                if window.isVisible {
+                    window.toggleFullScreen(nil)
+                }
+                return
+            }
             // Sichtbarmachung noch nicht abgeschlossen: erneut anfordern
             // und in 100 ms noch einmal versuchen.
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate()
             window.makeKeyAndOrderFront(nil)
-            guard attempt < 20 else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 self.enterFullScreen(attempt: attempt + 1)
             }
@@ -782,6 +898,46 @@ final class AppState {
         guard let window = visibleMainWindow() else { return }
         guard window.styleMask.contains(.fullScreen) else { return }
         window.toggleFullScreen(nil)
+    }
+
+    /// Blendet das Hauptfenster nach dem Ende einer automatisch
+    /// gestarteten Show aus - erst, wenn der Vollbildmodus wirklich
+    /// verlassen wurde. orderOut während der Austrittsanimation wird
+    /// ignoriert, sodass ein sofortiges Ausblenden zu einem sichtbaren
+    /// Willkommensbild führt. handleFullScreenExit() startet den Vorgang
+    /// neu, sobald die Animation vorbei ist; dieses Polling prüft in jedem
+    /// Durchlauf, ob das Fenster wirklich unsichtbar ist. Ist das Fenster
+    /// gar nicht im Vollbild (z. B. weil der
+    /// Eintritt unter Stage Manager abgelehnt wurde), wird sofort
+    /// ausgeblendet.
+    private func hideAfterFullScreenExit(attempt: Int = 0) {
+        guard hideAfterFullScreenExit, folderURL == nil else { return }
+        guard let window = mainWindow() else {
+            hideAfterFullScreenExit = false
+            return
+        }
+        if !window.isVisible {
+            hideAfterFullScreenExit = false
+            return
+        }
+        if window.styleMask.contains(.fullScreen) {
+            // Vollbild-Austritt noch nicht abgeschlossen (oder der
+            // erste toggleFullScreen-Aufruf wurde abgelehnt): warten
+            // und alle 10 Versuche erneut anfordern.
+            if attempt > 0, attempt % 10 == 0 {
+                window.toggleFullScreen(nil)
+            }
+        } else {
+            // Nicht mehr im Vollbild, aber noch sichtbar: Ausblenden
+            // versuchen und im nächsten Durchlauf prüfen, ob es
+            // tatsächlich geklappt hat - ein orderOut während der
+            // Austrittsanimation wird sonst unbemerkt ignoriert.
+            hideMainWindow(window)
+        }
+        guard attempt < 200 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.hideAfterFullScreenExit(attempt: attempt + 1)
+        }
     }
 
     /// Mischt die Reihenfolge neu und beginnt einen neuen Lauf.
@@ -948,10 +1104,11 @@ final class AppState {
             // falls die Vollbild-Übergangsanimation das erste Ausblenden
             // vereitelt). `folderURL` ist bereits `nil`, also läuft
             // `hideMainWindow()` direkt in den Ausblend-Zweig.
-            hideMainWindow()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                self?.hideMainWindow()
-            }
+            // Erst ausblenden, wenn der Vollbild-Austritt wirklich
+            // abgeschlossen ist - sonst erscheint das Willkommensbild.
+            hideAfterFullScreenExit = true
+            suppressWelcomeAfterAutomaticStop = true
+            hideAfterFullScreenExit()
         }
 
         // Die Auswahl bleibt gespeichert: nach erneuter Inaktivität startet
@@ -1043,9 +1200,16 @@ final class AppState {
 
     // MARK: - Mauszeiger
 
-    /// Reagiert auf eine Mausbewegung: blendet den Zeiger ein und startet
-    /// den 3-Sekunden-Zähler für das erneute Ausblenden neu.
+    /// Reagiert auf eine Mausbewegung (oder ein Ziehen): Bei einer per
+    /// Idle-Timer gestarteten Show beendet jede Bewegung die Show —
+    /// `stop()` blendet das Fenster dann wieder aus. Sonst blendet die
+    /// Bewegung den Zeiger ein und startet den 3-Sekunden-Zähler für das
+    /// erneute Ausblenden neu.
     private func noteMouseActivity() {
+        if startedAutomatically, folderURL != nil {
+            stop()
+            return
+        }
         unhideCursor()
         scheduleCursorHide()
     }
@@ -1173,6 +1337,11 @@ final class MainWindowDelegate: NSObject, NSWindowDelegate {
     func windowDidEnterFullScreen(_ notification: Notification) {
         state?.handleFullScreenEnter()
     }
+
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        state?.handleFullScreenEntryFailed()
+    }
+
 
     func windowDidExitFullScreen(_ notification: Notification) {
         state?.handleFullScreenExit()

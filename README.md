@@ -8,31 +8,15 @@ many images as there are in the folder, about 37% will be duplicates.
 
 ## Features
 
-- Picking a folder only stores the selection: the show starts automatically
-  after 5 minutes without any input (in any app, even while the app is in the
-  background), or immediately via the „Show jetzt starten“ button. Empty
-  folders are never started. After stopping, the folder stays selected and
-  the show starts again after another 5 idle minutes. While a video is
-  playing in the foreground app (video player or browser, detected via its
-  power assertion), the automatic start waits instead of interrupting it;
-  the „Show jetzt starten“ button starts immediately regardless
+- Auto-starts after 5 minutes without input (any app, even in the background)
+  or immediately via „Show jetzt starten“; waits while a video is playing
 - Shuffled playback, no repeats until every image has been shown once
-- Auto-advance every 5 seconds, with a smooth crossfade between images
-- Click to show the next image
-- Pause with the space bar; while paused, an overlay shows the filename,
-  pixel dimensions, EXIF capture date, and the position (e.g. `17 / 240`).
-  A full-screen show also pauses automatically when the screen goes to
-  sleep (or the system sleeps); resume it with the space bar or the menu bar
-- Cursor hides automatically after 3 seconds without mouse movement
+- Auto-advance every 5 seconds with a smooth crossfade
+- Pause overlay with filename, pixel dimensions, EXIF date, and position
+- Pauses automatically when the screen or system goes to sleep
+- Cursor hides after 3 seconds without mouse movement
 - Supported formats: JPG, PNG, HEIC/HEIF, TIFF, GIF, BMP, WebP
-- Closing the window does not quit the app: it hides in the background
-  (no Dock icon) and stays controllable via the menu bar icon — status,
-  folder selection, start, pause/resume, next image, stop, show/hide the
-  window, and quit. Closing the window during a show first stops the show,
-  so the next time the window is shown it displays the folder selection
-  again. The idle auto-start keeps working while hidden.
-- Help menu → „Nach Updates suchen“ checks the GitHub Releases page for a
-  newer version and offers to open the release page for the download.
+- Stays in the background with menu bar control; update check via the Help menu
 
 ## Controls
 
